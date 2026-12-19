@@ -4,7 +4,7 @@ The protected gateway uses Gemini first, optional Groq fallback, PostgreSQL admi
 
 ## Evaluator access
 
-Phase 8 is at the approval checkpoint. No public URL or evaluator key exists yet. See the [deployment runbook](docs/DEPLOYMENT.md) for the proposed Render and Neon setup, environment variables, verification and rollback.
+The [public repository](https://github.com/amanrj03/llm-gateway) is available. Render and Neon deployment is approved and awaiting authenticated setup. No public gateway URL or evaluator key exists yet. See the [deployment runbook](docs/DEPLOYMENT.md) for configuration, verification and rollback.
 
 After release, set GATEWAY_URL to the verified HTTPS origin without a trailing slash. Supply EVALUATOR_API_KEY through a private environment. This Bash example keeps the bearer out of curl's argument list. Disable shell tracing. The second command spends one request from the proposed ten-request lifetime allowance and can contact both providers.
 

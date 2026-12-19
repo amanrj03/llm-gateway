@@ -1,10 +1,10 @@
 # Phase 8 deployment runbook
 
-**20 December 2026 · Awaiting deployment approval.** No remote, service, database, public URL or evaluator credential has been created by this work. Use the [review checklist](SECURITY-REVIEW.md) before release. No real provider call is authorized.
+**20 December 2026 · Deployment authorized on free plans only.** The developer confirmed independent review of the preflight source. The approved public [GitHub repository](https://github.com/amanrj03/llm-gateway) serves master. Render and Neon management access is pending. No service, database, public gateway URL or evaluator credential has been created by this work. No real provider call is authorized.
 
 ## Account and repository checkpoint
 
-1. Confirm the GitHub owner, name `rentok-llm-gateway`, visibility, destination and permission to push the reviewed master branch. Prefer a private repository with evaluator read access. Confirm an empty destination or inspect existing history first. Never force push.
+1. Preserve the reviewed master history. The initial push to the empty amanrj03/llm-gateway repository was verified via anonymous Git access at b4209b5. Check the latest remote SHA before deploying. Never force push.
 2. Verify [Render Free](https://render.com/docs/free) availability, remaining workspace hours, bandwidth, build minutes and billing safeguards. Authorize GitHub access only to this repository. Confirm free project capacity and usage in [Neon](https://neon.com/docs/introduction/plans). Stop if a paid plan, payment method or automatic charges would be required.
 3. Confirm the intended production keys have free access and remaining quotas in [Google AI Studio](https://ai.google.dev/gemini-api/docs/rate-limits) and [Groq Console](https://console.groq.com/docs/rate-limits). Google lists [Gemini 3.1 Flash-Lite text input and output](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.1-flash-lite) as free on the free tier. Groq lists 10 RPM, 100 RPD, 8K TPM and 200K TPD for GPT-OSS 20B on Free. Actual account limits govern. Use non-sensitive demo prompts. Provider data handling may differ by tier.
 4. Estimate USD 0/month only within allowances. Render includes 750 free instance hours per workspace per month and sleeps after 15 idle minutes. Wake-up can take about a minute. Bandwidth overages can be billable. Neon Free lists 100 CU-hours and 1 GB per project, with compute sleep after five idle minutes. Repeated health queries can keep compute awake. Check dashboards before and during evaluation. A lifetime request count cannot guarantee a monetary cap.
@@ -46,6 +46,8 @@ MAX_CONCURRENT_INFERENCE_REQUESTS=10
 ```
 
 ## Verification gates
+
+Inspect the listening event in restricted Render logs. Require platform linux, nonRoot true, the intended nodeVersion and fallbackEnabled true. A null nonRoot value means this platform cannot report Unix identity. These fields confirm runtime settings only. A successful fallback requires separate evidence.
 
 1. Inspect remote build and startup logs privately. Match the deployed SHA to the reviewed commit. Verify Node 22.24.0, clean installs, generated Prisma client, non-root execution, production dependencies, restricted build context and credential exclusions. Mark any inaccessible image-layer or runtime checks unverified. Check TLS, readiness, headers, no-store, safe errors and 404.
 2. Before inference, reject missing, invalid and wrong-role credentials. Create, list, update and finally revoke a temporary key. Use only invalid chat bodies with valid keys. Verify no budget changes or attempts. Never submit a valid chat body with a valid active key during this stage.

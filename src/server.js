@@ -21,7 +21,11 @@ function start(config) {
   });
   const host = config.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1';
   gatewayServer(app, db, logger).listen(config.PORT, host, () => {
-    logger.info({ port: config.PORT }, 'listening');
+    logger.info({
+      port: config.PORT, platform: process.platform, nodeVersion: process.version,
+      nonRoot: process.getuid ? process.getuid() !== 0 : null,
+      fallbackEnabled: config.FALLBACK_ENABLED === 'true',
+    }, 'listening');
   });
 }
 

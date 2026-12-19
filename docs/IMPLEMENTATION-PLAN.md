@@ -1,8 +1,8 @@
 # RentOk gateway implementation plan
 
-Phase 8 · 20 December 2026 · The developer approved Phase 7 and selected GitHub, Render, Neon and one Docker instance. Preflight passed 130/130 mocked-provider tests. The [deployment checkpoint](DEPLOYMENT.md) requires owner, destination, visibility, push authorization and free account checks before provisioning. Local Docker execution is blocked. Independent review is pending. No remote release, production inference or evaluator key yet.
+Phase 8 · 20 December 2026 · The developer confirmed independent review and approved public GitHub publication and free Singapore deployment. The [repository](https://github.com/amanrj03/llm-gateway) is published. The [runbook](DEPLOYMENT.md) covers remaining authenticated cloud setup and verification. Docker execution requires the remote build. Production inference and evaluator key issuance are on hold.
 
-Phase 7 · 19 December 2026 · The developer approved Phase 6 after AI-assisted review. Local hardening passed 130/130 tests with mocked providers on Node 22.17.1 and 22.24.0. Docker execution is blocked. [Personal review](SECURITY-REVIEW.md) and Phase 8 approval are pending.
+Phase 7 · 19 December 2026 · The developer approved Phase 6 after AI-assisted review. Local hardening passed 130/130 tests with mocked providers on Node 22.17.1 and 22.24.0. The [review checklist](SECURITY-REVIEW.md) covers security-sensitive paths.
 
 The 82-test baseline passed. All 113 deterministic tests passed after adding 15 Groq and 16 routing cases. With fallback enabled, a ten-call HTTP race with one unit produced one success and nine budget rejections, one mocked Gemini call and one mocked Groq call. The two existing migrations were sufficient.
 

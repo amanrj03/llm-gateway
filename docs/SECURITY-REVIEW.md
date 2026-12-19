@@ -1,6 +1,6 @@
 # Developer review checklist
 
-Independent review is pending. For each row trace a request in the source, verify the invariant against the named branch or test and explain the last column before marking it complete.
+The developer confirmed independent review of the preflight source on 20 December 2026. For subsequent changes, trace the affected request path and verify each invariant again.
 
 | Inspect | Purpose and invariant | Manual check | Interview question |
 | --- | --- | --- | --- |

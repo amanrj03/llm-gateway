@@ -61,7 +61,7 @@ flowchart TD
 
 **Verification** — Inspect stored values, logs and error responses with synthetic secrets. Test role separation, revocation and failed lookups. Require developer inspection of generation, hashing, authorization, credential transport and sanitization.
 
-**Developer decision** — Approved for randomly generated machine credentials, with one-time disclosure and a separate timing-safe admin check. Personal source review remains pending.
+**Developer decision** — Approved for randomly generated machine credentials, with one-time disclosure and a separate timing-safe admin check. The developer confirmed independent source review at deployment approval.
 
 **Implemented in Phase 2.** The generator uses 32 cryptographically random bytes (256 bits) so there is no short human password to guess. The vg_ prefix and base64url encoding make the opaque token recognizable. The database retains an 11-character display prefix and the full-token SHA-256 digest for indexed verification. Displaying eight encoded random characters leaves 208 random bits undisclosed. The digest cannot be used directly as a bearer credential. Creation returns the original once to limit exposure. Subsequent queries select only metadata. An unexpected uniqueness conflict fails without returning the candidate secret.
 
