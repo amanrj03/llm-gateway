@@ -1,10 +1,19 @@
 # RentOk minimal LLM gateway
 
-The protected gateway uses Gemini first, optional Groq fallback, PostgreSQL admission and durable accounting. The automated suite uses real local PostgreSQL and mocked provider HTTP. A private gateway check also succeeded with a synthetic Gemini 429 and a real Groq completion. Public deployment is pending.
+**[Check live readiness](https://rentok-llm-gateway-xioe.onrender.com/health)** · [Source](https://github.com/amanrj03/llm-gateway) · [Deployment and rollback](docs/DEPLOYMENT.md)
+
+One Render Free Docker instance in Singapore serves the protected gateway with Neon PostgreSQL in the same region. Gemini is primary and Groq fallback is enabled. Each admitted chat spends one lifetime request unit, even when fallback runs. Administrative usage reports retain each attempt's price snapshot where available.
+
+```bash
+export GATEWAY_URL=https://rentok-llm-gateway-xioe.onrender.com
+curl -i "$GATEWAY_URL/health"
+```
+
+Expect HTTP 200 with status ok and a request ID. The root path returns 404 by design. Allow about a minute for the free host to wake after inactivity. Health checks PostgreSQL without calling a model.
 
 ## Evaluator access
 
-The [public repository](https://github.com/amanrj03/llm-gateway) is available. Render and Neon deployment is approved and awaiting authenticated setup. No public gateway URL or evaluator key exists yet. See the [deployment runbook](docs/DEPLOYMENT.md) for configuration, verification and rollback.
+The evaluator key has not yet been issued. Keep virtual keys private. Never use administrative or provider credentials in the following example.
 
 After release, set GATEWAY_URL to the verified HTTPS origin without a trailing slash. Supply EVALUATOR_API_KEY through a private environment. This Bash example keeps the bearer out of curl's argument list. Disable shell tracing. The second command spends one request from the proposed ten-request lifetime allowance and can contact both providers.
 
@@ -18,7 +27,7 @@ printf 'Authorization: Bearer %s\n' "${EVALUATOR_API_KEY:?}" | \
 
 ### Verification history
 
-20 December 2026 · Phase 8 preflight passed 130/130 tests with mocked provider HTTP. Docker Desktop's Linux engine remains unavailable. Remote build, production TLS, migrations, health, access controls, accounting and inference have not been verified.
+20 December 2026 · Render deployed [bcba295](https://github.com/amanrj03/llm-gateway/commit/bcba295e41d9aa153ea1366e71b6f59d238f948d) with Linux Node 22.24.0 as a non-root user. Both production migrations and HTTPS readiness passed. Invalid credentials, role separation, key creation, listing, updates, strict validation, no-store headers and revocation were verified. The temporary key was disabled with zero consumed units, logical requests or attempts. Production generation, fallback execution and live spend remain untested.
 
 Phase 7 passed 130/130 tests on Windows with Node 22.17.1 and an isolated Node 22.24.0 on 19 December 2026. The suite used real local PostgreSQL and mocked provider HTTP. No live Phase 7 calls. The project cluster restarted with the same development usage and attempt checksums. Both npm audits reported zero known vulnerabilities. Docker execution is blocked by the unavailable local Linux engine. See the [developer review checklist](docs/SECURITY-REVIEW.md).
 

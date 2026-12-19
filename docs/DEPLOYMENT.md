@@ -1,6 +1,14 @@
 # Phase 8 deployment runbook
 
-**20 December 2026 · Deployment authorized on free plans only.** The developer confirmed independent review of the preflight source. The approved public [GitHub repository](https://github.com/amanrj03/llm-gateway) serves master. Render and Neon management access is pending. No service, database, public gateway URL or evaluator credential has been created by this work. No real provider call is authorized.
+**20 December 2026 · Deployed and verified without inference.** The [gateway](https://rentok-llm-gateway-xioe.onrender.com/health) runs [bcba295](https://github.com/amanrj03/llm-gateway/commit/bcba295e41d9aa153ea1366e71b6f59d238f948d) from master. Manual deploys are enabled. Later documentation commits do not change the deployed runtime. No real production provider call or evaluator key issuance has been authorized.
+
+### Release evidence
+
+* One Singapore Free Docker service. Build logs confirmed lockfile installs, production-only dependencies and Prisma Client 7.10.1 generation. Runtime logs confirmed Linux, non-root, Node v22.24.0, port 10000 and fallback enabled. Render rejected a custom shutdown delay on Free. The default applies. Forced termination timing and individual image layers were not directly inspected.
+* Neon Free PostgreSQL 18 in Singapore, fixed 0.25 CU. The new database had no public tables. TLS 1.3 and certificate validation succeeded. Both migrations applied, schema status was current and migration checksums matched. All application tables were empty before verification. The separate runtime role has SELECT, INSERT and UPDATE on the three application tables. It cannot create schema objects, update migration history or assume the migration owner.
+* From the operator machine, opening the runtime connection after Neon reported idle took 1263 ms. Initial Prisma readiness took 938 ms and warm readiness took 99 ms in an earlier sample. Keep the 2000 ms connection budget pending more observations. These samples do not establish a latency guarantee.
+* Public readiness returned 200. The temporary key moved from one to two units and was revoked. No valid inference body was sent. The final database check found zero consumed requests, usage rows and provider attempts. No configured secret matches were found in the sampled logs.
+* Health probes appeared in logs while compute stayed active. The Neon counters initially reported zero despite activity. Recheck the dashboard after reporting catches up. At 0.25 CU, 400 active hours would use 100 CU-hours. Avoid synthetic keep-alive traffic.
 
 ## Account and repository checkpoint
 
