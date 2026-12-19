@@ -4,13 +4,17 @@ import { HttpError, handleError } from './middleware/errors.js';
 import { checkDatabase } from './lib/prisma.js';
 import { keysRouter } from './modules/keys/keys.routes.js';
 import { requireAdmin } from './middleware/auth.js';
+import { idSchema, listSchema, validate } from './modules/keys/keys.schema.js';
+import { getUsage } from './modules/usage/usage.service.js';
+import { mountChat } from './modules/chat/chat.routes.js';
 
-export function createApp({ db, logger, adminKey }) {
+export function createApp({ db, logger, adminKey, geminiEnv }) {
   const app = express();
   app.disable('x-powered-by');
   app.disable('etag');
   app.use(requestId);
   app.use((req, res, next) => {
+    res.locals.startedAt = new Date();
     const start = performance.now();
     res.setHeader('Cache-Control', 'no-store');
     res.once('finish', () => {
@@ -37,6 +41,11 @@ export function createApp({ db, logger, adminKey }) {
   });
 
   app.use('/admin/keys', requireAdmin(adminKey), keysRouter(db));
+  app.get('/admin/usage/:keyId', requireAdmin(adminKey), async (req, res) => {
+    const data = await getUsage(db, validate(idSchema, req.params.keyId), validate(listSchema, req.query));
+    res.json({ requestId: res.locals.requestId, data });
+  });
+  if (geminiEnv) mountChat(app, { db, logger, env: geminiEnv });
   app.use((req, res, next) => next(new HttpError(404, 'NOT_FOUND')));
   app.use(handleError);
   return app;

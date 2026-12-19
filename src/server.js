@@ -6,7 +6,15 @@ import { createDatabase } from './lib/prisma.js';
 function start(config) {
   const logger = createLogger(config.LOG_LEVEL);
   const db = createDatabase(config.DATABASE_URL);
-  const app = createApp({ db, logger, adminKey: config.ADMIN_API_KEY });
+  const app = createApp({
+    db, logger, adminKey: config.ADMIN_API_KEY,
+    geminiEnv: {
+      GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+      GEMINI_MODEL: process.env.GEMINI_MODEL,
+      PROVIDER_TIMEOUT_MS: config.PROVIDER_TIMEOUT_MS,
+      REQUEST_DEADLINE_MS: config.REQUEST_DEADLINE_MS,
+    },
+  });
   const host = config.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1';
   const server = app.listen(config.PORT, host, () => {
     logger.info({ port: config.PORT }, 'listening');

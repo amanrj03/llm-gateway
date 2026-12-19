@@ -7,7 +7,7 @@ const unavailable = new Set([
 ]);
 
 // Call only after authentication and validation. Dispatch only after this resolves.
-export async function admitRequest(db, { apiKeyId, requestId }, logger) {
+export async function admitRequest(db, { apiKeyId, requestId, startedAt }, logger) {
   const start = performance.now();
   let failure;
   try {
@@ -30,7 +30,7 @@ export async function admitRequest(db, { apiKeyId, requestId }, logger) {
       }
 
       return tx.usageLog.create({
-        data: { requestId, apiKeyId: reserved.id, status: 'pending' },
+        data: { requestId, apiKeyId: reserved.id, status: 'pending', createdAt: startedAt },
         select: { requestId: true, apiKeyId: true, status: true, createdAt: true },
       });
     }, { isolationLevel: 'ReadCommitted' });
