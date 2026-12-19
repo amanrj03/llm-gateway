@@ -7,7 +7,7 @@ function start(config) {
   const logger = createLogger(config.LOG_LEVEL);
   const db = createDatabase(config.DATABASE_URL);
   const app = createApp({
-    db, logger, adminKey: config.ADMIN_API_KEY,
+    db, logger, adminKey: config.ADMIN_API_KEY, limits: config,
     geminiEnv: {
       GEMINI_API_KEY: process.env.GEMINI_API_KEY,
       GEMINI_MODEL: process.env.GEMINI_MODEL,

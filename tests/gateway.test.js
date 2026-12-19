@@ -20,7 +20,9 @@ const model = 'gemini-3.1-flash-lite';
 const geminiEnv = { GEMINI_API_KEY: 'private-test-credential', GEMINI_MODEL: model };
 const logs = [];
 const logger = createLogger('info', { write: line => logs.push(line) });
-const build = (database = db, config = geminiEnv) => createApp({ db: database, logger, adminKey, geminiEnv: config });
+const build = (database = db, config = geminiEnv, limits) => createApp({ db: database, logger, adminKey, geminiEnv: config, limits });
+// Let all ten contenders reach PostgreSQL in the two budget race tests.
+const raceLimits = { MAX_CONCURRENT_REQUESTS_PER_KEY: 10 };
 const app = build();
 const ids = [];
 const outbound = vi.fn();
@@ -115,7 +117,8 @@ test('production chat rejects unauthorized, revoked, invalid and unsupported inp
 
 test('ten concurrent HTTP requests spend exactly one unit and create one attempt', async () => {
   const { id, apiKey } = await key();
-  const calls = await Promise.all(Array.from({ length: 10 }, () => chat(apiKey)));
+  const target = build(db, geminiEnv, raceLimits);
+  const calls = await Promise.all(Array.from({ length: 10 }, () => chat(apiKey, input, target)));
   expect(calls.filter(r => r.status === 200)).toHaveLength(1);
   expect(calls.filter(r => r.status === 429 && r.body.error.code === 'BUDGET_EXHAUSTED')).toHaveLength(9);
   expect(outbound).toHaveBeenCalledOnce();
@@ -449,7 +452,7 @@ test.each(['primary update', 'secondary insert', 'final write'])('accounting rol
 
 test('ten simultaneous requests permit exactly one primary and one secondary', async () => {
   const k = await key();
-  const target = build(db, dual);
+  const target = build(db, dual, raceLimits);
   outbound.mockResolvedValueOnce(primaryError(500)).mockResolvedValueOnce(Response.json(secondary));
   const results = await Promise.all(Array.from({ length: 10 }, () => chat(k.apiKey, input, target)));
   expect(results.filter(r => r.status === 200 && r.body.data.provider === 'groq')).toHaveLength(1);

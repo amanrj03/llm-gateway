@@ -27,7 +27,17 @@ export function parseFallback(input) {
   return { FALLBACK_ENABLED: 'true', ...parsed.data };
 }
 
+const positive = (maximum, fallback) => z.coerce.number().int().positive().max(maximum).default(fallback);
+export const limitsSchema = z.object({
+  MAX_KEY_REQUEST_LIMIT: positive(2147483647, 1000),
+  KEY_RATE_LIMIT_REQUESTS: positive(1000000, 10),
+  KEY_RATE_LIMIT_WINDOW_MS: positive(86400000, 60000),
+  MAX_CONCURRENT_REQUESTS_PER_KEY: positive(10000, 2),
+  MAX_CONCURRENT_INFERENCE_REQUESTS: positive(10000, 10),
+});
+
 const schema = z.object({
+  ...limitsSchema.shape,
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
@@ -47,7 +57,8 @@ export function parseEnv(input) {
   if (config.NODE_ENV === 'test' && !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) {
     throw new Error('Test database must be local');
   }
-  if (!url.hostname || url.pathname.length < 2 ||
+  if (!url.hostname || url.pathname.length < 2 || url.hash ||
+      (config.NODE_ENV === 'production' && (!url.username || !url.password || url.password === 'PASSWORD')) ||
       (config.NODE_ENV !== 'production' && (url.pathname !== expected || url.search))) {
     throw new Error('Invalid DATABASE_URL for selected environment');
   }
@@ -61,5 +72,10 @@ export function parseServerEnv(input) {
     .refine(value => new Set(value.slice(4)).size >= 8)
     .safeParse(input.ADMIN_API_KEY);
   if (!admin.success) throw new Error('Invalid configuration for ADMIN_API_KEY');
+  if (config.NODE_ENV === 'production') {
+    const primary = geminiConfig.safeParse(input);
+    if (!primary.success) throw new Error('Invalid primary configuration for ' +
+      primary.error.issues.map(issue => issue.path[0]).join(', '));
+  }
   return { ...config, ADMIN_API_KEY: admin.data, ...parseFallback(input) };
 }
