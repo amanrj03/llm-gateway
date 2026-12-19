@@ -1,4 +1,5 @@
 import { geminiConfig } from '../config/env.js';
+import { pricingSnapshot } from '../config/pricing.js';
 import { estimateCost } from '../lib/token-cost.js';
 import { chatRequest, emptyUsage } from './provider-contract.js';
 import { ProviderError, geminiHttpError } from './provider-errors.js';
@@ -34,6 +35,7 @@ function accounting(body, meta) {
     else valid = false;
   }
   if (valid) meta.estimatedCost = estimateCost(meta.actualModel, meta.usage);
+  if (meta.estimatedCost !== null) meta.pricingSnapshot = pricingSnapshot(meta.actualModel);
 }
 
 function completion(body, fail) {

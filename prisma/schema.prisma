@@ -38,20 +38,24 @@ model UsageLog {
 }
 
 model ProviderAttempt {
-  requestId       String   @db.Uuid
-  request         UsageLog @relation(fields: [requestId], references: [requestId], onDelete: Restrict)
-  attemptNumber   Int
-  provider        String
-  configuredModel String
-  actualModel     String?
-  status          Status   @default(pending)
-  createdAt       DateTime @default(now()) @db.Timestamptz(3)
-  latencyMs       Int?
-  errorCode       String?
-  inputTokens     Int?
-  outputTokens    Int?
-  estimatedCost   Decimal? @db.Decimal(20, 10)
-  currency        String   @default("USD") @db.VarChar(3)
+  requestId         String   @db.Uuid
+  request           UsageLog @relation(fields: [requestId], references: [requestId], onDelete: Restrict)
+  attemptNumber     Int
+  provider          String
+  configuredModel   String
+  actualModel       String?
+  status            Status   @default(pending)
+  createdAt         DateTime @default(now()) @db.Timestamptz(3)
+  latencyMs         Int?
+  errorCode         String?
+  inputTokens       Int?
+  outputTokens      Int?
+  thinkingTokens    Int?
+  cachedInputTokens Int?
+  totalTokens       Int?
+  pricingSnapshot   Json?    @db.JsonB
+  estimatedCost     Decimal? @db.Decimal(20, 10)
+  currency          String   @default("USD") @db.VarChar(3)
 
   @@id([requestId, attemptNumber])
 }
