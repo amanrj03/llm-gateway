@@ -19,9 +19,22 @@ export function parseEnv(input) {
   const config = result.data;
   const url = new URL(config.DATABASE_URL);
   const expected = config.NODE_ENV === 'test' ? '/rentok_test' : '/rentok_dev';
+  if (config.NODE_ENV === 'test' && !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) {
+    throw new Error('Test database must be local');
+  }
   if (!url.hostname || url.pathname.length < 2 ||
       (config.NODE_ENV !== 'production' && (url.pathname !== expected || url.search))) {
     throw new Error('Invalid DATABASE_URL for selected environment');
   }
   return config;
+}
+
+// Database tooling does not require access to an administrative API credential.
+export function parseServerEnv(input) {
+  const config = parseEnv(input);
+  const admin = z.string().regex(/^adm_[a-f0-9]{64}$/)
+    .refine(value => new Set(value.slice(4)).size >= 8)
+    .safeParse(input.ADMIN_API_KEY);
+  if (!admin.success) throw new Error('Invalid configuration for ADMIN_API_KEY');
+  return { ...config, ADMIN_API_KEY: admin.data };
 }

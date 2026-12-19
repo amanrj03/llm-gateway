@@ -1,12 +1,12 @@
 import { createApp } from './app.js';
-import { parseEnv } from './config/env.js';
+import { parseServerEnv } from './config/env.js';
 import { createLogger } from './lib/logger.js';
 import { createDatabase } from './lib/prisma.js';
 
 function start(config) {
   const logger = createLogger(config.LOG_LEVEL);
   const db = createDatabase(config.DATABASE_URL);
-  const app = createApp({ db, logger });
+  const app = createApp({ db, logger, adminKey: config.ADMIN_API_KEY });
   const host = config.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1';
   const server = app.listen(config.PORT, host, () => {
     logger.info({ port: config.PORT }, 'listening');
@@ -40,7 +40,7 @@ function start(config) {
 
 let config;
 try {
-  config = parseEnv(process.env);
+  config = parseServerEnv(process.env);
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

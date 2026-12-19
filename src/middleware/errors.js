@@ -8,6 +8,9 @@ export class HttpError extends Error {
 
 export function handleError(error, req, res, next) {
   if (res.headersSent) return res.destroy();
+  if (error instanceof URIError && error.status === 400) {
+    error = new HttpError(400, 'INVALID_REQUEST');
+  }
   const { status, code } = error instanceof HttpError
     ? error
     : new HttpError(500, 'INTERNAL_ERROR');

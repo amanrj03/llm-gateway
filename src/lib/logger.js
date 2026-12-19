@@ -3,7 +3,7 @@ import pino from 'pino';
 const sensitive = [
   'authorization', 'cookie', 'headers', 'body', 'messages', 'prompt',
   'password', 'apiKey', 'keyHash', 'adminSecret', 'providerKey', 'token',
-  'DATABASE_URL', 'ADMIN_SECRET', 'GEMINI_API_KEY', 'GROQ_API_KEY',
+  'DATABASE_URL', 'ADMIN_SECRET', 'ADMIN_API_KEY', 'adminKey', 'GEMINI_API_KEY', 'GROQ_API_KEY',
 ];
 
 export function createLogger(level, destination) {

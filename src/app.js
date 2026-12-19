@@ -2,8 +2,10 @@ import express from 'express';
 import { requestId } from './middleware/request-id.js';
 import { HttpError, handleError } from './middleware/errors.js';
 import { checkDatabase } from './lib/prisma.js';
+import { keysRouter } from './modules/keys/keys.routes.js';
+import { requireAdmin } from './middleware/auth.js';
 
-export function createApp({ db, logger }) {
+export function createApp({ db, logger, adminKey }) {
   const app = express();
   app.disable('x-powered-by');
   app.disable('etag');
@@ -34,6 +36,7 @@ export function createApp({ db, logger }) {
     res.json({ status: 'ok', requestId: res.locals.requestId });
   });
 
+  app.use('/admin/keys', requireAdmin(adminKey), keysRouter(db));
   app.use((req, res, next) => next(new HttpError(404, 'NOT_FOUND')));
   app.use(handleError);
   return app;
