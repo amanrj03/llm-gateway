@@ -1,0 +1,77 @@
+# RentOk gateway implementation plan
+
+Phase 1 · 19 December 2026 · Foundation implemented and locally verified. Phase 2 awaits approval.
+
+The developer approved D1–D4 and conditionally approved D5 after AI-assisted review. See [decisions](../DECISIONS.md). The service and contracts below are targets. Only GET /health and the persistence schema exist today.
+
+## Assignment boundary
+
+The local RentOk brief asks for a small deployed HTTP gateway in one weekend, about 10–14 focused hours. Reply to the original email within two days of receipt. Confirm the receipt time before scheduling deployment. The reviewers assess backend correctness, system design, first-principles reasoning, production readiness, resilience, research, learning and control of AI-generated work. Be ready to defend every component.
+
+| Official requirement | Evidence planned for this project |
+| --- | --- |
+| Proxy real inference | A valid key gets real text and a request ID from a deployed non-streaming call. Explain the response mode. Ollama is allowed if hosted access fails. |
+| Issue virtual keys | Creation reveals the secret once. Missing, wrong and revoked keys cannot invoke providers. Admin permissions are separate. Inspect responses, logs and Git for leaks. |
+| Enforce a per-key cap | On isolated real PostgreSQL, race ten valid calls for one remaining unit. Expect one admission, nine 429s, one increment, one logical record and one router call. Invalid calls consume nothing. |
+| Persist and query spend | After restart, reconcile key, model, timestamp, input/output counts and estimated cost against fixtures. Include both attempts and report missing data separately. |
+| Handle provider failure | Simulate timeout, throttling, refusal, configuration error and double failure. Assert attempt counts, deadlines, persisted outcomes and sanitized errors. |
+| Deploy securely | Migrate a fresh database, start with injected configuration, verify public health, authenticated chat, unauthorized rejection and exhaustion with reproducible curl examples. |
+
+The brief leaves stack, host, schema, budget unit, cost estimation, logging, caching and failure policy open. Tests are discretionary there and required by the developer here. A second provider, Docker and key management routes are also project choices. No conflicting mandates identified.
+
+Skip polished UI, complex tenancy and fine-tuning. Defer caching, queues, extra infrastructure and full OpenAI compatibility to protect the time budget. Only after the core works, consider at most one of local classification routing, cheap vs capable routing, or semantic caching with measured savings. Recommend none.
+
+Submit the deployed URL and working example, shared or public source, DECISIONS.md (highest priority) and AI-LOG.md. A walkthrough of up to five minutes is recommended. If incomplete, identify the working subset, omissions and reasons. Disclose any boilerplate. Keep the assignment local. Confirm remote and approval before pushing.
+
+## Proposed service
+
+One Node.js LTS process, JavaScript ES modules only. Express routes delegate to focused services. Separate app construction from listening and shutdown. Zod validates environment and inputs. Pino records request IDs, route templates, status, timings and safe identifiers. Prisma handles PostgreSQL persistence and migrations. Native crypto and fetch cover keys and provider calls. Vitest and Supertest exercise the app with fake providers and a dedicated real database. Docker packages deployment. Verify dependency engines, Prisma JavaScript configuration and migration workflow before installing. Avoid extra packages unless needed.
+
+### HTTP contract for review
+
+| Route | Proposed behavior |
+| --- | --- |
+| GET /health | Public minimal readiness, bounded database check, 200 or 503. No provider calls. |
+| POST /admin/keys | Separate admin bearer required on all admin routes. Accept name and positive integer requestLimit. Return 201 with ID, metadata and one-time secret. |
+| GET /admin/keys | Bounded list of IDs, names, display prefixes, status and budget counts. Omit secrets and hashes. |
+| PATCH /admin/keys/:id | Change isActive or requestLimit. Reject limits below consumption, preserve usedRequests. Revocation disables future admissions until explicitly reactivated. |
+| GET /admin/usage/:keyId | Lifetime admitted, successful, failed and pending counts, known input/output totals, known estimated USD as a decimal string, unknown-cost attempts, incomplete requests and remaining units. Sum attempts separately to avoid counting fallback twice as admission. |
+| POST /v1/chat/completions | Virtual bearer. Accept only messages with user/assistant roles and text. Return 200 with requestId, provider, model, text and nullable usage for the serving attempt. |
+
+Example input `{"messages":[{"role":"user","content":"Explain REST."}]}`. Start with 32 KiB JSON, 1–16 alternating turns starting and ending with user, 4,000 characters per message, 1,024 generated tokens per attempt. No caller-selected destinations, tools or model overrides. Every response carries a request ID. Errors include a stable code and safe message. Use 400 for invalid input, 413 for oversized bodies, 401 for invalid or disabled credentials, 404 for missing admin resources, 429 for exhaustion, 422 for explicit refusals, 503 for unavailable dependencies and 500 for unexpected failures.
+
+### Relational model for review
+
+| Table | Columns and invariants |
+| --- | --- |
+| ApiKey | UUID id, name, unique keyHash, display keyPrefix, requestLimit, usedRequests default 0, isActive, createdAt, updatedAt. Check 0 ≤ usedRequests ≤ requestLimit and requestLimit > 0. |
+| UsageLog | UUID requestId as primary key, apiKeyId FK, status pending/succeeded/failed, createdAt and nullable completedAt. Index (apiKeyId, createdAt). Derive elapsed time from timestamps. |
+| ProviderAttempt | Composite primary key (requestId FK, attemptNumber 1 or 2), provider, configuredModel, nullable actualModel, status pending/succeeded/failed, createdAt, nullable latencyMs, errorCode, inputTokens, outputTokens and estimatedCost numeric(20,10), currency USD. Check nonnegative known values. |
+
+Use timezone-aware timestamps, constrained statuses and restricted deletion. Total spend is the sum of known attempt estimates across all outcomes. Unknown amounts must remain visible even when the known subtotal is zero.
+
+## Sequence and time budget
+
+Each phase ends with verification, a report and developer review. Estimates include incremental documentation and tests. External waiting time is excluded.
+
+| Phase | Hours | Exit condition |
+| --- | ---: | --- |
+| 0 Analysis | 1 | Review plan and decisions |
+| 1 Foundation | 1.5 | Initialize Git and ignores first, verify packages, migrate, boot and test readiness |
+| 2 Keys | 1 | Verify admin isolation, creation, listing, edits, authentication and redaction |
+| 3 Gemini | 1.25 | Verify adapter fixtures and private real smoke test when authorized. Keep unbudgeted path private |
+| 4 Admission | 1.25 | Prove atomicity and rollback with real PostgreSQL |
+| 5 Accounting | 1.5 | Verify decimal arithmetic, missing metadata, aggregates and interrupted writes |
+| 6 Groq and resilience | 1.25 | Verify second adapter, refusal rules, timeout and fallback matrix |
+| 7 Review | 1.5 | Run suite, inspect sensitive paths with developer and check real provider calls |
+| 8 Deployment | 1.5 | Compare current hosting costs, sleep, secrets and DB connectivity. Obtain approval, verify Docker, migrations and public curl checks |
+| 9 Handoff | 1.25 | Verify README, decisions, AI record, file-linked learning guide, interview and demo script, submission checklist |
+| 10 Stretch | 0 | Deferred |
+
+Total 13 hours. If time slips, reconsider fallback complexity with developer approval before cutting verification. Skip Swagger and UI first.
+
+## Current dependencies
+
+Git initialized locally. Node 22.17.1 retained and pinned dependencies verified with strict engine checks. Consider a patched Node 22 before launch. Both isolated PostgreSQL 18 databases migrated. Ten foundation tests passed. HTTP smoke checks covered readiness, database outage, missing configuration and shutdown. Docker verification remains deferred. Provider access, quotas, billing, hosting, deployment permissions and repository destination remain open.
+
+Phase 4 must force a pending-record insert failure and verify reservation rollback in addition to the concurrency test. Phases 3, 5 and 6 must verify reasoning, cache and aggregate token semantics against current provider pricing without double counting. Use the validated provider timeout and remaining overall deadline, then tune with smoke evidence. Cross-provider disclosure is accepted for eligible failures only.
