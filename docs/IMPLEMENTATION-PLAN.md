@@ -1,6 +1,6 @@
 # RentOk gateway implementation plan
 
-Phase 5 · 19 December 2026 · Protected primary-provider pipeline implemented. Live gateway verification and Phase 6 approval pending.
+Phase 5 · 19 December 2026 · Protected primary-provider pipeline verified locally with one authorized live request. Awaiting explicit Phase 6 approval.
 
 All 82 deterministic tests passed, including 18 new gateway tests with mocked fetch. Both local databases have the two migrations applied. A ten-call HTTP race with one unit produced one success and nine budget rejections.
 
@@ -8,7 +8,9 @@ The developer approved D1–D4 and conditionally approved D5 after AI-assisted r
 
 Phase 3 retained all 24 tests and added 25 deterministic provider and pricing cases. All 49 passed. After developer confirmation of free-tier status, one private 64-token-capped call authenticated successfully with the configured and reported model gemini-3.1-flash-lite. The greeting completed normally (stop) in 1,264 ms. Usage was 8 input, 2 output and 10 total tokens. Thinking and cached counts were unreported. The USD 0.0000050000 list-price estimate reconciled. No retries. Personal security review remains open. The full local database stop/restart cycle remains untested.
 
-Phase 4 implemented atomic admission. Phase 5 added nullable usage details and pricing snapshots on both isolated databases, committed intent before dispatch, atomic terminal updates, protected chat and authenticated history. A synthetic second attempt verifies aggregation only. Live testing requires explicit approval for one small call with a temporary one-unit key, response and usage checks and revocation in a finally block.
+Phase 4 implemented atomic admission. Phase 5 added nullable usage details and pricing snapshots on both isolated databases, committed intent before dispatch, atomic terminal updates, protected chat and authenticated history. A synthetic second attempt verifies aggregation only.
+
+Separate live verification passed through the local gateway. Health and chat returned 200. One real gemini-3.1-flash-lite call finished normally in 702 ms under a 64-token cap. One unit was consumed, with one successful logical request and one successful attempt retained. The 8 input and 2 output tokens reconciled to 10 total. Thinking and cached counts stayed null. The stored snapshot and admin report agreed with the independent USD 0.0000050000 estimate. Exhaustion returned 429, cleanup revoked the key and revoked access returned 401. No further provider calls occurred. Public deployment and independent source review remain pending.
 
 Before deployment add a configurable practical maximum to requestLimit creation and updates, update Node to a patched 22 LTS release and retest. A large quota permits an immediate burst that can exhaust provider capacity and database connections. Review a host rate limit plus small per-key and process-wide in-flight limits before admission. Local limits multiply across replicas. No distributed limiter or queue has been added.
 

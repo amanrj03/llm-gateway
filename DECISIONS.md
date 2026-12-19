@@ -2,11 +2,11 @@
 
 19 December 2026 · The developer reviewed the AI-assisted design and approved D1–D4. D5 has conditional approval. The developer retained Node 22 after compatibility review and requested configurable provider and total timeouts.
 
-Phase 5 connects protected chat to Gemini with durable accounting. The only live provider verification remains the separate Phase 3 adapter call. The gateway was tested with real PostgreSQL and mocked provider HTTP.
+Phase 5 connects protected chat to Gemini with durable accounting. Automated gateway tests used real PostgreSQL and mocked provider HTTP. An independently authorized local HTTP check verified one real Gemini call through the full gateway on 19 December 2026, separate from the Phase 3 adapter test.
 
 ## Current scope
 
-One Express service authenticates callers and forwards bounded chat requests to Gemini. PostgreSQL enforces each key’s request allowance and retains usage for every attempt. Administrators can inspect spend and incomplete records without seeing conversations. Live gateway verification, fallback and public deployment remain pending.
+One Express service authenticates callers and forwards bounded chat requests to Gemini. PostgreSQL enforces each key’s request allowance and retains usage for every attempt. Administrators can inspect spend and incomplete records without seeing conversations. Fallback and public deployment remain pending.
 
 ```mermaid
 flowchart TD
@@ -155,6 +155,12 @@ Pending creation failure prevents dispatch. Best-effort failure marking requires
 Approved nullable thinking, cached and total counts preserve provider detail without imposing one universal sum. Existing configuredModel and actualModel already distinguish intended and reported identity. When an estimate is computed, store its decimal rates, currency, tier, assumptions, source and verification date in JSONB. This duplicates a small amount of metadata but avoids a separate pricing catalog and keeps historical amounts independent of later prices. A failed attempt can still have known usage or cost. Unknown values remain null.
 
 The administrative read uses a short Repeatable Read snapshot because separate queries could otherwise disagree during finalization. Request and attempt groups are counted independently. SQL aggregates persisted USD costs and token subsets across all outcomes. Bounded history uses a key-scoped cursor, the key/time index and the request/attempt primary key. Prisma loads related attempts in a batch. Lifetime totals still scan the key's history. Add a wider pagination index or rollups only if measurements justify them.
+
+### Live accounting evidence
+
+The configured and actual model were gemini-3.1-flash-lite. Both request and attempt succeeded, with 735 ms elapsed and 702 ms provider latency. The stored standard-text snapshot dated 19 December 2026 had USD rates per million of 0.250 regular input, 0.025 cached input and 1.500 output including thoughts. With 8 input and 2 output tokens, (8 × 0.250 + 2 × 1.500) / 1,000,000 = USD 0.0000050000. Response, database and administrative subtotal agreed. The 10-token total reconciled. Missing cache data used regular pricing and missing thoughts required no additional output for the estimate. Both fields stayed null. Thus one incomplete usage breakdown coexisted with zero unknown costs. Actual billing remains unverified.
+
+The one-unit key admitted one request. Exhaustion returned 429 and revocation returned 401, with no additional provider fetches or records. One call cannot establish typical latency or availability.
 
 ## Before submission
 
