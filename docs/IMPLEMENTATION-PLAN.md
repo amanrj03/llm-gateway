@@ -1,12 +1,12 @@
 # RentOk gateway implementation plan
 
-Phase 3 · 19 December 2026 · Mock and private live Gemini verification passed. Awaiting Phase 4 approval.
+Phase 4 · 19 December 2026 · Atomic admission verified. Awaiting explicit Phase 5 approval.
 
 The developer approved D1–D4 and conditionally approved D5 after AI-assisted review. See [decisions](../DECISIONS.md). GET /health, the schema, POST and GET /admin/keys and PATCH /admin/keys/:id exist. Virtual authentication is tested in isolation. Remaining contracts are targets.
 
 Phase 3 retained all 24 tests and added 25 deterministic provider and pricing cases. All 49 passed. After developer confirmation of free-tier status, one private 64-token-capped call authenticated successfully with the configured and reported model gemini-3.1-flash-lite. The greeting completed normally (stop) in 1,264 ms. Usage was 8 input, 2 output and 10 total tokens. Thinking and cached counts were unreported. The USD 0.0000050000 list-price estimate reconciled. No retries. Personal security review remains open. The full local database stop/restart cycle remains untested.
 
-Phase 4 must implement atomic admission and rollback tests. Keep HTTP inference disabled through that milestone until durable pending requests and provider attempt accounting, authentication, validation and controlled delivery all work. Before deployment add a configurable practical maximum to requestLimit creation and updates, update Node to a patched 22 LTS release and retest.
+Phase 4 implemented conditional PostgreSQL admission and pending usage creation in one transaction. The 15 budget tests passed three consecutive focused runs and all 64 tests passed together. Public inference stays disabled until durable attempt accounting, authentication, validation, admission and controlled delivery work together. Before deployment add a configurable practical maximum to requestLimit creation and updates, update Node to a patched 22 LTS release and retest.
 
 ## Assignment boundary
 
@@ -78,4 +78,4 @@ Total 13 hours. If time slips, reconsider fallback complexity with developer app
 
 Git initialized locally. Node 22.17.1 retained and pinned dependencies verified with strict engine checks. Consider a patched Node 22 before launch. Both isolated PostgreSQL 18 databases migrated. Ten foundation tests passed. HTTP smoke checks covered readiness, database outage, missing configuration and shutdown. Docker verification remains deferred. Groq access, provider quotas, actual billing, hosting, deployment permissions and repository destination remain open.
 
-Phase 4 must force a pending-record insert failure and verify reservation rollback in addition to the concurrency test. Phases 3, 5 and 6 must verify reasoning, cache and aggregate token semantics against current provider pricing without double counting. Use the validated provider timeout and remaining overall deadline, then tune with smoke evidence. Cross-provider disclosure is accepted for eligible failures only.
+Phase 4 verified rollback by forcing a duplicate pending request UUID. No schema change or live provider call. In Phase 5 evaluate nullable thinkingTokens, cachedInputTokens, totalTokens and a compact pricingSnapshot for per-attempt rates, source date and assumptions before proposing any migration. Preserve historical estimates without silently repricing them. Revalidate provider token semantics and distinguish list price from billing. Keep existing deadlines. Cross-provider disclosure is accepted for eligible failures only.

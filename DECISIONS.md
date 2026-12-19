@@ -2,7 +2,7 @@
 
 19 December 2026 · The developer reviewed the AI-assisted design and approved D1–D4. D5 has conditional approval. The developer retained Node 22 after compatibility review and requested configurable provider and total timeouts.
 
-Phase 3 adds a private Gemini adapter verified with mocks and one live request. The chat lifecycle below is a design target. Admission, durable accounting and fallback are pending.
+Phase 4 adds atomic admission and durable pending requests. Phase 3 verified the private Gemini adapter with mocks and one live request. The complete lifecycle below is a design target. Provider-attempt persistence, response delivery and fallback are pending.
 
 ## Proposed scope
 
@@ -63,7 +63,7 @@ flowchart TD
 
 The server requires a separate adm_ credential. A format check screens obvious weak configuration but cannot prove entropy. Generate it randomly. Fixed-size digest comparisons avoid length exceptions. Distinct credential domains keep a caller from managing other keys. A shared administrator still lacks personal attribution. Disabling a key retains historical relationships and counters. Unknown and disabled virtual credentials share one public 401 error.
 
-Authentication attaches only the key ID. Charging here would spend budget before request validation. Phase 4 must recheck active status and remaining budget in the reservation transaction because revocation can occur after authentication. Already admitted requests may finish.
+Authentication attaches only the key ID. Charging here would spend budget before request validation. The reservation transaction rechecks active status and remaining budget because revocation can occur after authentication. Already admitted requests may finish.
 
 ## 3. Budget unit and concurrency
 
@@ -83,7 +83,15 @@ Authentication attaches only the key ID. Charging here would spend budget before
 
 **Developer decision** — Approved including charging unsuccessful admissions. Invalid, unauthorized and exhausted requests consume nothing. A fallback adds no unit. The developer requires a rollback integration test for failed pending-record creation.
 
-**Implemented in Phase 2.** Limit edits use Prisma updateManyAndReturn with a UUID predicate and usedRequests at most the requested limit. No client field can set usage. The row lock serializes concurrent edits and the predicate is rechecked after a concurrent writer commits. The follow-up lookup on zero matches only distinguishes 404 from 409. The database constraint remains in force. A PostgreSQL test verified a blocked edit after a synthetic usage increase. The admission path itself is still pending.
+**Administrative edits.** Limit edits use Prisma updateManyAndReturn with a UUID predicate and usedRequests at most the requested limit. No client field can set usage. The row lock serializes concurrent edits and the predicate is rechecked after a concurrent writer commits. The follow-up lookup on zero matches only distinguishes 404 from 409. The database constraint remains in force.
+
+**Phase 4 implementation.** Two callers can read the same final slot before either writes. A later unconditional write could lose an increment or violate the constraint. The gateway holds the provider credential and can require all instances to compete for that slot through one conditional PostgreSQL UPDATE. The tagged Prisma query binds the key UUID and updates updatedAt explicitly. Read Committed rechecks qualifying rows after waits. The first committed increment takes the last slot. If the first writer rolls back, another writer can still reserve it.
+
+The same short transaction inserts the pending UsageLog keyed by the middleware's fresh UUID. A duplicate primary key aborts both writes. Provider work begins only after commit so no row lock or pooled transaction waits on a network call. A post-commit crash or provider failure retains the charge and pending row until accounting can resolve it. A lost commit acknowledgement is ambiguous. Stop dispatch and preserve evidence. Client retries receive fresh IDs and may consume more units. There is no idempotency key or automatic refund.
+
+If revocation wins the lock, the waiting reservation fails. If admission wins, revocation takes effect for later admissions. A reduction that wins can close the last slot. A losing reduction below committed consumption gets 409. An increase can allow more work without resetting counts. An already exhausted request may be rejected before an increase commits. After a missed update the key lookup only chooses 401 for inactive or absent keys versus 429 for active keys. A later admin edit can make that diagnostic stale. Never admit on that read or promise a reset time.
+
+**Verification.** Two pools sharing rentok_test admitted exactly 1 of 10 and 5 of 20. Pending UUIDs matched successful responses and provider spies. Tests observed actual blocking sessions for competing admissions and both orders of reduction, increase and revocation. A duplicate UUID rolled back the counter and timestamp. An unreachable database stopped dispatch with 503. These tests sample interleavings. Correctness relies on PostgreSQL predicates, transaction atomicity and the existing bound constraint.
 
 ## 4. Durable accounting
 

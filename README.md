@@ -1,6 +1,16 @@
 # RentOk minimal LLM gateway
 
-Phase 3 provides PostgreSQL readiness, authenticated virtual key management and a private Gemini adapter. Public chat, atomic admission, durable usage accounting, fallback and deployment are pending. Virtual authentication runs only in isolated tests until a budgeted gateway route exists.
+Phase 4 provides PostgreSQL readiness, authenticated virtual key management, a private Gemini adapter and atomic admission with durable pending requests. Public chat, provider-attempt accounting, fallback and deployment are pending. Only an isolated test application connects virtual authentication to admission and a provider spy.
+
+## Request budgets
+
+The internal [admission service](src/modules/budget/budget.service.js) accepts a verified key ID and a server-generated request UUID after chat validation. PostgreSQL rechecks active status and available capacity while incrementing the counter. The same transaction creates a pending UsageLog. Each committed admission consumes one lifetime unit, even if later processing fails. No automatic reset or refund exists. A future fallback shares the original admission. Request counts do not cap monetary spend.
+
+Invalid credentials or bodies, inactive keys, exhausted keys and rolled-back transactions consume nothing. Client retries have fresh IDs and can spend additional units. A crash after commit leaves a consumed unit and visible pending record. Never replay an uncertain commit automatically.
+
+The test pipeline returns 401 INVALID_API_KEY for missing or disabled credentials, 400 INVALID_REQUEST for invalid chat data, 429 BUDGET_EXHAUSTED without Retry-After, 503 DATABASE_UNAVAILABLE for connectivity failures and 500 INTERNAL_ERROR for unexpected failures. Rejections never dispatch. No public chat endpoint exists.
+
+Run `npm test -- tests/budget.test.js` with the migrated local rentok_test database. Tests use two connection pools, observe real PostgreSQL lock waits, and clean up only keys created by that suite and their logical records. They never contact a provider.
 
 ## Local setup
 
