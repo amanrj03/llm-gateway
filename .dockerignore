@@ -1,0 +1,13 @@
+**
+!Dockerfile
+!package.json
+!package-lock.json
+!prisma/
+prisma/*
+!prisma/schema.prisma
+!src/
+!src/**
+**/.env*
+**/*.secret
+**/*.pem
+**/*.key

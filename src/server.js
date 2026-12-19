@@ -1,4 +1,5 @@
 import { createApp } from './app.js';
+import { gatewayServer } from './lib/http-server.js';
 import { parseServerEnv } from './config/env.js';
 import { createLogger } from './lib/logger.js';
 import { createDatabase } from './lib/prisma.js';
@@ -19,34 +20,9 @@ function start(config) {
     },
   });
   const host = config.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1';
-  const server = app.listen(config.PORT, host, () => {
+  gatewayServer(app, db, logger).listen(config.PORT, host, () => {
     logger.info({ port: config.PORT }, 'listening');
   });
-
-  let closing = false;
-  function shutdown() {
-    if (closing) return;
-    closing = true;
-    const deadline = setTimeout(() => process.exit(1), 10000);
-    deadline.unref();
-    server.close(async () => {
-      try {
-        await db.$disconnect();
-        logger.info('shutdown complete');
-      } catch {
-        logger.error('database shutdown failed');
-        process.exitCode = 1;
-      }
-    });
-  }
-
-  server.on('error', () => {
-    logger.error('HTTP listener failed');
-    process.exitCode = 1;
-    shutdown();
-  });
-  process.on('SIGINT', shutdown);
-  process.on('SIGTERM', shutdown);
 }
 
 let config;
