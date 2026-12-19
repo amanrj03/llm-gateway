@@ -2,7 +2,23 @@
 
 The protected gateway uses Gemini first, optional Groq fallback, PostgreSQL admission and durable accounting. The automated suite uses real local PostgreSQL and mocked provider HTTP. A private gateway check also succeeded with a synthetic Gemini 429 and a real Groq completion. Public deployment is pending.
 
+## Evaluator access
+
+Phase 8 is at the approval checkpoint. No public URL or evaluator key exists yet. See the [deployment runbook](docs/DEPLOYMENT.md) for the proposed Render and Neon setup, environment variables, verification and rollback.
+
+After release, set GATEWAY_URL to the verified HTTPS origin without a trailing slash. Supply EVALUATOR_API_KEY through a private environment. This Bash example keeps the bearer out of curl's argument list. Disable shell tracing. The second command spends one request from the proposed ten-request lifetime allowance and can contact both providers.
+
+```bash
+curl -fsS "${GATEWAY_URL:?}/health"
+printf 'Authorization: Bearer %s\n' "${EVALUATOR_API_KEY:?}" | \
+  curl -fsS --header @- -H 'Content-Type: application/json' \
+    --data '{"messages":[{"role":"user","content":"Say hello."}],"maxOutputTokens":64}' \
+    "${GATEWAY_URL:?}/v1/chat/completions"
+```
+
 ### Verification history
+
+20 December 2026 · Phase 8 preflight passed 130/130 tests with mocked provider HTTP. Docker Desktop's Linux engine remains unavailable. Remote build, production TLS, migrations, health, access controls, accounting and inference have not been verified.
 
 Phase 7 passed 130/130 tests on Windows with Node 22.17.1 and an isolated Node 22.24.0 on 19 December 2026. The suite used real local PostgreSQL and mocked provider HTTP. No live Phase 7 calls. The project cluster restarted with the same development usage and attempt checksums. Both npm audits reported zero known vulnerabilities. Docker execution is blocked by the unavailable local Linux engine. See the [developer review checklist](docs/SECURITY-REVIEW.md).
 

@@ -184,6 +184,10 @@ The one-unit key admitted one request. Exhaustion returned 429 and revocation re
 
 ## Before submission
 
+**Phase 8 deployment proposal.** Render can build the existing Dockerfile and handle HTTPS. A single instance preserves the intended local rate and concurrency limits, with temporary overlap possible on deployment. Neon keeps accounting independent of ephemeral app storage and avoids the free Render database's 30-day expiry. Both free services can sleep, making readiness after inactivity a release check.
+
+One application pool of ten direct Neon connections preserves session settings. Consider transaction pooling if connection demand grows. Use a separate direct migration role in a trusted release step to keep schema privileges and migration races out of startup. Dedicated production credentials isolate local development from public traffic. See the [runbook](docs/DEPLOYMENT.md) for account, TLS, cost and rollback checks. No deployment has occurred.
+
 **Accounting review.** NOT_DISPATCHED_CANCELLED and NOT_DISPATCHED_DEADLINE confirm a skipped secondary call. Other failures may have reached the provider even when usage is missing. An upstream HTTP rejection can establish contact, while a generic timeout or cancellation alone cannot prove dispatch. Pending records establish intent only. Preserve unknown costs and avoid inference retries for reconciliation. The existing fields convey these limits without rewriting history.
 
 Replace proposals with verified behavior and a three-to-four sentence build summary. Confirm personal reasoning, select the least confident decision and argue both sides. Confirm cuts and boilerplate use. Candidate extra-week work includes reconciling stale pending attempts and handling client retries with idempotency keys. Validate priorities against observed failures.
