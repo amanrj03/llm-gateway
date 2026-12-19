@@ -1,8 +1,10 @@
 # RentOk gateway implementation plan
 
-Phase 1 · 19 December 2026 · Foundation implemented and locally verified. Phase 2 awaits approval.
+Phase 2 · 19 December 2026 · Key management and authentication locally verified. Phase 3 awaits approval.
 
-The developer approved D1–D4 and conditionally approved D5 after AI-assisted review. See [decisions](../DECISIONS.md). The service and contracts below are targets. Only GET /health and the persistence schema exist today.
+The developer approved D1–D4 and conditionally approved D5 after AI-assisted review. See [decisions](../DECISIONS.md). GET /health, the schema, POST and GET /admin/keys and PATCH /admin/keys/:id exist. Virtual authentication is tested in isolation. Remaining contracts are targets.
+
+Phase 2 retained all ten foundation tests and added fourteen tests. All 24 passed, including a real row-lock conflict on a limit edit. Personal security review remains open. Phase 3 must verify Gemini through private adapter tests or an internal smoke script only. No operational chat route until Phase 4 admission and rollback tests pass. Update Node to a patched 22 LTS runtime and retest before deployment.
 
 ## Assignment boundary
 

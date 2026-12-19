@@ -2,7 +2,7 @@
 
 19 December 2026 · The developer reviewed the AI-assisted design and approved D1–D4. D5 has conditional approval. The developer retained Node 22 after compatibility review and requested configurable provider and total timeouts.
 
-Phase 1 implements the Express shell, readiness, error and logging middleware, database connection and three-table schema. Both local databases migrated. The chat lifecycle below is a design target. Authentication, admission, inference, accounting and fallback are still pending.
+Phase 2 includes the Express foundation, migrated schema, authenticated administrative routes and virtual authentication middleware. The chat lifecycle below is a design target. Admission, inference, accounting and fallback are pending.
 
 ## Proposed scope
 
@@ -57,7 +57,13 @@ flowchart TD
 
 **Verification** — Inspect stored values, logs and error responses with synthetic secrets. Test role separation, revocation and failed lookups. Require developer inspection of generation, hashing, authorization, credential transport and sanitization.
 
-**Developer decision** — Approved for randomly generated machine credentials, with one-time disclosure and a separate timing-safe admin check. Human review of the future implementation remains required.
+**Developer decision** — Approved for randomly generated machine credentials, with one-time disclosure and a separate timing-safe admin check. Personal source review remains pending.
+
+**Implemented in Phase 2.** The generator uses 32 cryptographically random bytes (256 bits) so there is no short human password to guess. The vg_ prefix and base64url encoding make the opaque token recognizable. The database retains an 11-character display prefix and the full-token SHA-256 digest for indexed verification. Displaying eight encoded random characters leaves 208 random bits undisclosed. The digest cannot be used directly as a bearer credential. Creation returns the original once to limit exposure. Subsequent queries select only metadata. An unexpected uniqueness conflict fails without returning the candidate secret.
+
+The server requires a separate adm_ credential. A format check screens obvious weak configuration but cannot prove entropy. Generate it randomly. Fixed-size digest comparisons avoid length exceptions. Distinct credential domains keep a caller from managing other keys. A shared administrator still lacks personal attribution. Disabling a key retains historical relationships and counters. Unknown and disabled virtual credentials share one public 401 error.
+
+Authentication attaches only the key ID. Charging here would spend budget before request validation. Phase 4 must recheck active status and remaining budget in the reservation transaction because revocation can occur after authentication. Already admitted requests may finish.
 
 ## 3. Budget unit and concurrency
 
@@ -76,6 +82,8 @@ flowchart TD
 **Verification** — Review parameterized SQL, race concurrent HTTP calls on real PostgreSQL, force insertion rollback, race revocation and confirm editing limits never resets consumption.
 
 **Developer decision** — Approved including charging unsuccessful admissions. Invalid, unauthorized and exhausted requests consume nothing. A fallback adds no unit. The developer requires a rollback integration test for failed pending-record creation.
+
+**Implemented in Phase 2.** Limit edits use Prisma updateManyAndReturn with a UUID predicate and usedRequests at most the requested limit. No client field can set usage. The row lock serializes concurrent edits and the predicate is rechecked after a concurrent writer commits. The follow-up lookup on zero matches only distinguishes 404 from 409. The database constraint remains in force. A PostgreSQL test verified a blocked edit after a synthetic usage increase. The admission path itself is still pending.
 
 ## 4. Durable accounting
 
