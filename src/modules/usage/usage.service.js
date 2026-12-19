@@ -1,5 +1,17 @@
 import { HttpError } from '../../middleware/errors.js';
 
+// Each history entry has at most two attempts. Sum in exact 10^-10 USD units.
+function requestSpend(attempts) {
+  let known = 0n;
+  let unknownCostAttempts = 0;
+  for (const { estimatedCost } of attempts) {
+    if (estimatedCost == null) unknownCostAttempts++;
+    else known += BigInt(estimatedCost.toFixed(10).replace('.', ''));
+  }
+  const digits = String(known).padStart(11, '0');
+  return { knownEstimatedCost: digits.slice(0, -10) + '.' + digits.slice(-10), unknownCostAttempts };
+}
+
 function counts(groups) {
   const result = { total: 0, succeeded: 0, failed: 0, pending: 0 };
   for (const group of groups) {
@@ -63,6 +75,7 @@ async function summary(tx, apiKeyId, { limit, after }) {
     ...row,
     latencyMs: row.completedAt ? row.completedAt - row.createdAt : null,
     attemptCount: row.attempts.length,
+    ...requestSpend(row.attempts),
     attempts: row.attempts.map(a => ({ ...a, estimatedCost: a.estimatedCost?.toFixed(10) ?? null })),
   }));
   return {

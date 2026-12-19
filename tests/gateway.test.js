@@ -309,3 +309,238 @@ test('mixed attempts do not multiply requests, reprice history or conflate zero 
     textRates[model].input = original;
   }
 });
+
+const dual = { ...geminiEnv, FALLBACK_ENABLED: 'true', GROQ_API_KEY: 'synthetic-groq-test-secret' };
+const secondary = {
+  model: 'openai/gpt-oss-20b',
+  choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'secondary answer', reasoning: 'private thought' } }],
+  usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15,
+    prompt_tokens_details: { cached_tokens: 4 }, completion_tokens_details: { reasoning_tokens: 3 } },
+};
+const primaryError = (status = 429, extra = {}) => Response.json({
+  error: { message: 'sensitive upstream detail' }, ...extra,
+}, { status });
+const runDual = (k, client = db, config = dual) => chat(k.apiKey, input, build(client, config));
+const attemptOrder = log => log.attempts.sort((a, b) => a.attemptNumber - b.attemptNumber);
+
+test('enabled fallback never runs after Gemini success', async () => {
+  const k = await key();
+  const res = await runDual(k).expect(200);
+  expect(res.body.data.provider).toBe('gemini');
+  expect(outbound).toHaveBeenCalledOnce();
+  expect((await usage(k.id)).body.data).toMatchObject({ key: { usedRequests: 1 },
+    logicalRequests: { total: 1, succeeded: 1 }, providerAttempts: { total: 1, succeeded: 1 } });
+});
+
+test('429 switches only after durable transition, reports serving cost and aggregates both snapshots', async () => {
+  const k = await key();
+  let before;
+  outbound.mockResolvedValueOnce(primaryError(429, { modelVersion: model, usageMetadata: answer.usageMetadata }))
+    .mockImplementationOnce(async () => {
+      const [row] = await records(k.id);
+      before = { status: row.status, attempts: attemptOrder(row) };
+      return Response.json(secondary);
+    });
+  const res = await runDual(k).expect(200);
+  expect(before).toMatchObject({ status: 'pending', attempts: [
+    { status: 'failed', errorCode: 'PROVIDER_RATE_LIMITED', attemptNumber: 1 },
+    { status: 'pending', provider: 'groq', attemptNumber: 2, estimatedCost: null },
+  ] });
+  expect(res.body.data).toMatchObject({ provider: 'groq', model: secondary.model, text: 'secondary answer',
+    estimatedCost: '0.0000031800', usage: { inputTokens: 10, outputTokens: 5, thinkingTokens: 3 } });
+  expect(outbound).toHaveBeenCalledTimes(2);
+  expect(outbound.mock.calls.map(([url]) => new URL(url).hostname)).toEqual(['generativelanguage.googleapis.com', 'api.groq.com']);
+  const report = (await usage(k.id).query({ limit: 1 }).expect(200)).body.data;
+  expect(report).toMatchObject({ key: { usedRequests: 1 }, logicalRequests: { total: 1, succeeded: 1 },
+    providerAttempts: { total: 2, failed: 1, succeeded: 1 }, knownEstimatedCost: '0.0004331800',
+    unknownCostAttempts: 0, incompleteUsageAttempts: 0, nextCursor: null,
+    knownTokens: { inputTokens: '1010', outputTokens: '105', cachedInputTokens: '204', thinkingTokens: '53', totalTokens: '1165' },
+    history: [{ attemptCount: 2, knownEstimatedCost: '0.0004331800', unknownCostAttempts: 0,
+      attempts: [{ provider: 'gemini' }, { provider: 'groq' }] }] });
+  const [row] = await records(k.id);
+  expect(attemptOrder(row).map(a => a.pricingSnapshot.provider)).toEqual(['gemini', 'groq']);
+  for (const secret of [dual.GROQ_API_KEY, dual.GEMINI_API_KEY, k.apiKey, adminKey, 'sensitive upstream detail',
+    'private thought', 'private question', 'secondary answer']) {
+    expect((logs.join('') + JSON.stringify([report, row])).includes(secret)).toBe(false);
+  }
+});
+
+test('timeout aborts primary, retains unknown cost and passes remaining deadline to Groq', async () => {
+  const k = await key();
+  let primarySignal;
+  const timers = vi.spyOn(globalThis, 'setTimeout');
+  try {
+    outbound.mockImplementationOnce((url, { signal }) => {
+      primarySignal = signal;
+      return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+    }).mockResolvedValueOnce(Response.json(secondary));
+    await runDual(k, db, { ...dual, PROVIDER_TIMEOUT_MS: 500, REQUEST_DEADLINE_MS: 900 }).expect(200);
+    expect(primarySignal.aborted).toBe(true);
+    expect(timers.mock.calls.some(([, ms]) => ms >= 250 && ms <= 400)).toBe(true);
+  } finally {
+    timers.mockRestore();
+  }
+  const report = (await usage(k.id)).body.data;
+  expect(report).toMatchObject({ key: { usedRequests: 1 }, unknownCostAttempts: 1, knownEstimatedCost: '0.0000031800',
+    history: [{ knownEstimatedCost: '0.0000031800', unknownCostAttempts: 1,
+      attempts: [{ errorCode: 'PROVIDER_TIMEOUT', estimatedCost: null }, { status: 'succeeded' }] }] });
+  expect(outbound).toHaveBeenCalledTimes(2);
+});
+
+test('two transient failures terminate after attempt two', async () => {
+  const k = await key();
+  outbound.mockRejectedValueOnce(new TypeError('network')).mockResolvedValueOnce(primaryError(503));
+  const res = await runDual(k).expect(503);
+  expect(res.body.error.code).toBe('ALL_PROVIDERS_FAILED');
+  expect(res.headers['retry-after']).toBeUndefined();
+  expect(outbound).toHaveBeenCalledTimes(2);
+  expect((await usage(k.id)).body.data).toMatchObject({ key: { usedRequests: 1 },
+    logicalRequests: { total: 1, failed: 1 }, providerAttempts: { total: 2, failed: 2 }, unknownCostAttempts: 2 });
+});
+
+test('disabled fallback, invalid configuration and terminal primary outcomes cannot dispatch Groq', async () => {
+  const k = await key(9);
+  await runDual(k, db, { ...dual, GROQ_API_KEY: '' }).expect(503);
+  await runDual(k, db, { ...dual, GEMINI_MODEL: '../bad' }).expect(503);
+  await chat(k.apiKey, { ...input, provider: 'groq' }, build(db, dual)).expect(400);
+  await chat(adminKey, input, build(db, dual)).expect(401);
+  expect(outbound).not.toHaveBeenCalled();
+  for (const [response, status] of [[primaryError(400), 503], [primaryError(401), 503],
+    [primaryError(404), 503], [Response.json({}), 502], [new Response('{'), 502],
+    [Response.json({ promptFeedback: { blockReason: 'SAFETY' } }), 422],
+    [primaryError(503, { promptFeedback: { blockReason: 'SAFETY' } }), 422]]) {
+    outbound.mockResolvedValueOnce(response);
+    await runDual(k).expect(status);
+  }
+  outbound.mockResolvedValueOnce(primaryError());
+  await runDual(k, db, { ...dual, FALLBACK_ENABLED: 'false' }).expect(503);
+  expect(outbound).toHaveBeenCalledTimes(8);
+  expect(outbound.mock.calls.every(([url]) => url.includes('generativelanguage.googleapis.com'))).toBe(true);
+  expect((await records(k.id)).every(r => r.attempts.length === 1)).toBe(true);
+});
+
+test.each(['primary update', 'secondary insert', 'final write'])('accounting rollback at %s prevents extra dispatch', async point => {
+  const k = await key();
+  const fail = () => { throw new Error('simulated database failure'); };
+  const broken = db.$extends({ query: {
+    providerAttempt: {
+      update({ args, query }) {
+        if (point === 'primary update' && args.where.requestId_attemptNumber.attemptNumber === 1) fail();
+        return query(args);
+      },
+      create({ args, query }) {
+        if (point === 'secondary insert' && args.data.attemptNumber === 2) fail();
+        return query(args);
+      },
+    },
+    usageLog: { update({ args, query }) { if (point === 'final write') fail(); return query(args); } },
+  } });
+  outbound.mockResolvedValueOnce(primaryError()).mockResolvedValueOnce(Response.json(secondary));
+  const res = await runDual(k, broken).expect(503);
+  expect(res.body.error.code).toBe('ACCOUNTING_UNAVAILABLE');
+  expect(res.text).not.toContain('secondary answer');
+  const final = point === 'final write';
+  expect(outbound).toHaveBeenCalledTimes(final ? 2 : 1);
+  const [row] = await records(k.id);
+  expect(row.status).toBe('pending');
+  expect(attemptOrder(row).map(a => a.status)).toEqual(final ? ['failed', 'pending'] : ['pending']);
+  expect((await usage(k.id)).body.data.key.usedRequests).toBe(1);
+});
+
+test('ten simultaneous requests permit exactly one primary and one secondary', async () => {
+  const k = await key();
+  const target = build(db, dual);
+  outbound.mockResolvedValueOnce(primaryError(500)).mockResolvedValueOnce(Response.json(secondary));
+  const results = await Promise.all(Array.from({ length: 10 }, () => chat(k.apiKey, input, target)));
+  expect(results.filter(r => r.status === 200 && r.body.data.provider === 'groq')).toHaveLength(1);
+  expect(results.filter(r => r.status === 429 && r.body.error.code === 'BUDGET_EXHAUSTED')).toHaveLength(9);
+  expect(outbound).toHaveBeenCalledTimes(2);
+  expect((await usage(k.id)).body.data).toMatchObject({ key: { usedRequests: 1 },
+    logicalRequests: { total: 1 }, providerAttempts: { total: 2 } });
+});
+
+test.each(['cancel', 'deadline'])('after pending Groq commit, %s is recorded without dispatch', async event => {
+  const k = await key();
+  const controller = new AbortController();
+  let clock;
+  let committed = 0;
+  const gated = {
+    providerAttempt: db.providerAttempt,
+    async $transaction(work, options) {
+      const result = await db.$transaction(work, options);
+      if (++committed === 2) {
+        if (event === 'cancel') controller.abort();
+        else clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 30000);
+      }
+      return result;
+    },
+  };
+  outbound.mockResolvedValueOnce(primaryError());
+  try {
+    await expect(completeChat({ db: gated, logger, env: dual, signal: controller.signal, input,
+      identity: { apiKeyId: k.id, requestId: randomUUID(), startedAt: new Date() } }))
+      .rejects.toMatchObject({ status: event === 'cancel' ? 503 : 504 });
+  } finally {
+    clock?.mockRestore();
+  }
+  expect(outbound).toHaveBeenCalledOnce();
+  const [row] = await records(k.id);
+  expect(row.status).toBe('failed');
+  expect(attemptOrder(row)[1]).toMatchObject({ status: 'failed', latencyMs: null, estimatedCost: null,
+    errorCode: event === 'cancel' ? 'NOT_DISPATCHED_CANCELLED' : 'NOT_DISPATCHED_DEADLINE' });
+});
+
+test.each([1, 2])('HTTP disconnect during attempt %i aborts the active provider and stops routing', async n => {
+  const k = await key();
+  const started = Promise.withResolvers();
+  if (n === 2) outbound.mockResolvedValueOnce(primaryError());
+  outbound.mockImplementationOnce((url, { signal }) => new Promise((_, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    started.resolve(signal);
+  }));
+  const server = build(db, dual).listen(0, '127.0.0.1');
+  try {
+    const call = request(server).post('/v1/chat/completions').set('Authorization', 'Bearer ' + k.apiKey).send(input);
+    call.end(() => {});
+    const signal = await started.promise;
+    call.abort();
+    await vi.waitFor(async () => {
+      expect(signal.aborted).toBe(true);
+      const [row] = await records(k.id);
+      expect(row.status).toBe('failed');
+      expect(attemptOrder(row).at(-1).errorCode).toBe('PROVIDER_CANCELLED');
+    }, { timeout: 2000 });
+    expect(outbound).toHaveBeenCalledTimes(n);
+  } finally {
+    server.close();
+  }
+});
+
+test('insufficient remaining time skips the transition entirely', async () => {
+  const k = await key();
+  outbound.mockResolvedValueOnce(primaryError());
+  await runDual(k, db, { ...dual, REQUEST_DEADLINE_MS: 200 }).expect(503);
+  expect(outbound).toHaveBeenCalledOnce();
+  expect((await records(k.id))[0].attempts).toHaveLength(1);
+});
+
+test('unexpected exceptions and overall deadline expiry cannot trigger a switch', async () => {
+  const k = await key(2);
+  outbound.mockRejectedValueOnce(new Error('unexpected failure'));
+  await runDual(k).expect(502);
+  outbound.mockImplementationOnce((url, { signal }) => new Promise((_, reject) =>
+    signal.addEventListener('abort', () => reject(signal.reason))));
+  await runDual(k, db, { ...dual, REQUEST_DEADLINE_MS: 350 }).expect(504);
+  expect(outbound).toHaveBeenCalledTimes(2);
+  expect((await records(k.id)).every(r => r.attempts.length === 1)).toBe(true);
+});
+
+test('secondary timeout remains a timeout without a retry', async () => {
+  const k = await key();
+  outbound.mockResolvedValueOnce(primaryError()).mockImplementationOnce((url, { signal }) =>
+    new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason))));
+  const response = await runDual(k, db, { ...dual, PROVIDER_TIMEOUT_MS: 25 }).expect(504);
+  expect(response.body.error.code).toBe('PROVIDER_TIMEOUT');
+  expect(outbound).toHaveBeenCalledTimes(2);
+  expect(attemptOrder((await records(k.id))[0])[1].errorCode).toBe('PROVIDER_TIMEOUT');
+});

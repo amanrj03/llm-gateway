@@ -21,8 +21,7 @@ export async function beginAttempt(db, { requestId, attemptNumber, provider, con
   }
 }
 
-// Accept an existing transaction so a future router can record an intermediate
-// attempt without closing its parent request.
+// The caller owns the transaction and decides whether this closes the logical request.
 export async function finishAttempt(tx, { requestId, attemptNumber }, outcome, errorCode) {
   const usage = outcome.usage;
   const status = errorCode ? 'failed' : 'succeeded';
@@ -50,6 +49,19 @@ export async function finalizeRequest(db, attempt, outcome, errorCode) {
         select: { requestId: true },
       });
     });
+  } catch {
+    throw new HttpError(503, 'ACCOUNTING_UNAVAILABLE');
+  }
+}
+
+export async function transitionToGroq(db, primary, failure, model) {
+  const next = { requestId: primary.requestId, attemptNumber: 2, provider: 'groq', configuredModel: model };
+  try {
+    await db.$transaction(async tx => {
+      await finishAttempt(tx, primary, failure, failure.code);
+      await tx.providerAttempt.create({ data: { ...next, status: 'pending' }, select: { attemptNumber: true } });
+    });
+    return next;
   } catch {
     throw new HttpError(503, 'ACCOUNTING_UNAVAILABLE');
   }

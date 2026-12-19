@@ -11,6 +11,9 @@ function start(config) {
     geminiEnv: {
       GEMINI_API_KEY: process.env.GEMINI_API_KEY,
       GEMINI_MODEL: process.env.GEMINI_MODEL,
+      FALLBACK_ENABLED: config.FALLBACK_ENABLED,
+      GROQ_MODEL: config.GROQ_MODEL,
+      GROQ_API_KEY: config.GROQ_API_KEY,
       PROVIDER_TIMEOUT_MS: config.PROVIDER_TIMEOUT_MS,
       REQUEST_DEADLINE_MS: config.REQUEST_DEADLINE_MS,
     },
