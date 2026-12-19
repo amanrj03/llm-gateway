@@ -547,3 +547,161 @@ test('secondary timeout remains a timeout without a retry', async () => {
   expect(outbound).toHaveBeenCalledTimes(2);
   expect(attemptOrder((await records(k.id))[0])[1].errorCode).toBe('PROVIDER_TIMEOUT');
 });
+
+// Phase 7 uses real test-database admission and the same mocked transport as the races above.
+const single = { MAX_CONCURRENT_REQUESTS_PER_KEY: 1, MAX_CONCURRENT_INFERENCE_REQUESTS: 1 };
+const send = (target, k) => chat(k.apiKey, input, target);
+async function unused(k) {
+  expect(await records(k.id)).toEqual([]);
+  expect((await usage(k.id)).body.data.key.usedRequests).toBe(0);
+}
+
+test('configured issuance ceiling applies to both writes and still allows disabling older keys', async () => {
+  const target = build(db, geminiEnv, { MAX_KEY_REQUEST_LIMIT: 3 });
+  const create = requestLimit => request(target).post('/admin/keys').set('Authorization', 'Bearer ' + adminKey)
+    .send({ name: 'ceiling', requestLimit });
+  await create(4).expect(400, /REQUEST_LIMIT_EXCEEDED/);
+  const k = (await create(3).expect(201)).body.data;
+  ids.push(k.id);
+  const patch = (id, changes) => request(target).patch('/admin/keys/' + id)
+    .set('Authorization', 'Bearer ' + adminKey).send(changes);
+  await patch(k.id, { requestLimit: 4 }).expect(400, /REQUEST_LIMIT_EXCEEDED/);
+  await patch(k.id, { requestLimit: 3 }).expect(200);
+  const old = await key(5);
+  expect((await patch(old.id, { isActive: false }).expect(200)).body.data.requestLimit).toBe(5);
+});
+
+test('only authenticated valid chat counts, fixed windows reset and keys stay independent', async () => {
+  let now = 0;
+  const target = createApp({ db, logger, adminKey, geminiEnv, now: () => now,
+    limits: { KEY_RATE_LIMIT_REQUESTS: 1, KEY_RATE_LIMIT_WINDOW_MS: 1500 } });
+  const a = await key(3), b = await key();
+  await chat(a.apiKey, {}, target).expect(400);
+  await send(target, a).expect(200);
+  now = 499;
+  await send(target, a).expect(429, /RATE_LIMIT_EXCEEDED/).expect('Retry-After', '2');
+  expect(outbound).toHaveBeenCalledOnce();
+  expect(await records(a.id)).toHaveLength(1);
+  expect((await usage(a.id)).body.data.key.usedRequests).toBe(1);
+  await send(target, b).expect(200);
+  now = 1500;
+  await send(target, a).expect(200);
+});
+
+test('two in flight per key, a third denied before admission, independent key allowed', async () => {
+  const target = build(), a = await key(4), b = await key();
+  const gate = Promise.withResolvers(), ready = Promise.withResolvers();
+  let running = 0;
+  const hold = async () => {
+    if (++running === 2) ready.resolve();
+    await gate.promise;
+    return Response.json(answer);
+  };
+  outbound.mockImplementationOnce(hold).mockImplementationOnce(hold);
+  const runningCalls = Promise.all([send(target, a), send(target, a)]);
+  try {
+    await ready.promise;
+    await send(target, a).expect(429, /KEY_CONCURRENCY_EXCEEDED/);
+    expect(outbound).toHaveBeenCalledTimes(2);
+    expect(await records(a.id)).toHaveLength(2);
+    expect((await usage(a.id)).body.data.key.usedRequests).toBe(2);
+    await send(target, b).expect(200);
+  } finally {
+    gate.resolve();
+    expect((await runningCalls).map(r => r.status)).toEqual([200, 200]);
+  }
+  await send(target, a).expect(200);
+});
+
+test('one permit covers fallback and global overload never reserves budget', async () => {
+  const target = build(db, dual, single), a = await key(), b = await key();
+  const gate = Promise.withResolvers(), ready = Promise.withResolvers();
+  outbound.mockResolvedValueOnce(primaryError()).mockImplementationOnce(async () => {
+    ready.resolve();
+    await gate.promise;
+    return Response.json(secondary);
+  });
+  const first = send(target, a).then(r => r);
+  try {
+    await ready.promise;
+    await send(target, a).expect(429, /KEY_CONCURRENCY_EXCEEDED/);
+    const rejected = await send(target, b).expect(503, /GATEWAY_OVERLOADED/);
+    expect(rejected.headers['retry-after']).toBeUndefined();
+    await unused(b);
+    expect(outbound).toHaveBeenCalledTimes(2);
+  } finally {
+    gate.resolve();
+    expect((await first).body.data.provider).toBe('groq');
+  }
+  expect((await usage(a.id)).body.data).toMatchObject({ key: { usedRequests: 1 }, providerAttempts: { total: 2 } });
+  await send(target, b).expect(200);
+});
+
+test('provider, unexpected and budget failures release permits, budget rejections count for rate', async () => {
+  const target = build(db, geminiEnv, { ...single, KEY_RATE_LIMIT_REQUESTS: 3 });
+  const a = await key(2), b = await key();
+  outbound.mockResolvedValueOnce(primaryError()).mockRejectedValueOnce(new Error('private failure'));
+  await send(target, a).expect(503);
+  await send(target, a).expect(502, /PROVIDER_INVALID_RESPONSE/);
+  await send(target, a).expect(429, /BUDGET_EXHAUSTED/);
+  await send(target, a).expect(429, /RATE_LIMIT_EXCEEDED/);
+  await send(target, b).expect(200);
+});
+
+test('unexpected admission exception releases both permits and rolls back the budget', async () => {
+  let fail = true;
+  const client = db.$extends({ query: { usageLog: { create({ args, query }) {
+    if (fail) { fail = false; throw new Error('unexpected insert failure'); }
+    return query(args);
+  } } } });
+  const target = build(client, geminiEnv, single), a = await key();
+  await send(target, a).expect(500, /INTERNAL_ERROR/);
+  await unused(a);
+  expect(outbound).not.toHaveBeenCalled();
+  await send(target, a).expect(200);
+});
+
+test('provider deadline frees both permits before the next request', async () => {
+  const target = build(db, { ...geminiEnv, REQUEST_DEADLINE_MS: 500 }, single);
+  const a = await key(2);
+  outbound.mockImplementationOnce((url, { signal }) => new Promise((resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  }));
+  await send(target, a).expect(504, /PROVIDER_DEADLINE_EXCEEDED/);
+  await send(target, a).expect(200);
+});
+
+test('accounting rollback releases both permits', async () => {
+  let fail = true;
+  const client = db.$extends({ query: { usageLog: { update({ args, query }) {
+    if (fail) { fail = false; throw new Error('database failure'); }
+    return query(args);
+  } } } });
+  const target = build(client, geminiEnv, single), a = await key(2);
+  await send(target, a).expect(503, /ACCOUNTING_UNAVAILABLE/);
+  await send(target, a).expect(200);
+});
+
+test('HTTP cancellation frees capacity after durable failure', async () => {
+  const target = build(db, geminiEnv, single), a = await key(2);
+  const call = send(target, a);
+  outbound.mockImplementationOnce((url, { signal }) => new Promise((resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    call.abort();
+  }));
+  call.end(() => {});
+  await vi.waitFor(async () => expect((await records(a.id))[0]?.status).toBe('failed'));
+  await send(target, a).expect(200);
+});
+
+test('unsupported media, duplicate credentials and non-chat paths never reach providers', async () => {
+  const a = await key();
+  const token = 'Bearer ' + a.apiKey;
+  const post = () => request(app).post('/v1/chat/completions');
+  await post().set('Authorization', token).type('text').send('invalid').expect(415);
+  await post().set('Authorization', [token, token]).send(input).expect(401);
+  await post().set('Authorization', token).type('json').send('{').expect(400);
+  await request(app).post('/v1/completions').send(input).expect(404);
+  await unused(a);
+  expect(outbound).not.toHaveBeenCalled();
+});
