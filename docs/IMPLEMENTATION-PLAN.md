@@ -1,10 +1,10 @@
 # RentOk gateway implementation plan
 
-Phase 5 · 19 December 2026 · Protected primary-provider pipeline verified locally with one authorized live request. Awaiting explicit Phase 6 approval.
+Phase 6 · 19 December 2026 · Bounded fallback implemented and tested with mocked provider HTTP. Live Groq verification and Phase 7 approval are pending.
 
-All 82 deterministic tests passed, including 18 new gateway tests with mocked fetch. Both local databases have the two migrations applied. A ten-call HTTP race with one unit produced one success and nine budget rejections.
+The 82-test baseline passed. All 113 deterministic tests passed after adding 15 Groq and 16 routing cases. With fallback enabled, a ten-call HTTP race with one unit produced one success and nine budget rejections, one mocked Gemini call and one mocked Groq call. The two existing migrations were sufficient.
 
-The developer approved D1–D4 and conditionally approved D5 after AI-assisted review. See [decisions](../DECISIONS.md). All six planned routes are mounted by the server. Tests use mocked Gemini HTTP and real PostgreSQL. No Groq execution or public deployment yet.
+The developer approved implementation of D1–D5 after AI-assisted review. See [decisions](../DECISIONS.md). All six routes are mounted by the server. Automated tests use mocked Gemini and Groq HTTP and real PostgreSQL. Local fallback remains disabled. No live Groq execution or public deployment yet.
 
 Phase 3 retained all 24 tests and added 25 deterministic provider and pricing cases. All 49 passed. After developer confirmation of free-tier status, one private 64-token-capped call authenticated successfully with the configured and reported model gemini-3.1-flash-lite. The greeting completed normally (stop) in 1,264 ms. Usage was 8 input, 2 output and 10 total tokens. Thinking and cached counts were unreported. The USD 0.0000050000 list-price estimate reconciled. No retries. Personal security review remains open. The full local database stop/restart cycle remains untested.
 
@@ -84,4 +84,6 @@ Total 13 hours. If time slips, reconsider fallback complexity with developer app
 
 Git initialized locally. Node 22.17.1 retained and pinned dependencies verified with strict engine checks. Consider a patched Node 22 before launch. Both isolated PostgreSQL 18 databases migrated. Ten foundation tests passed. HTTP smoke checks covered readiness, database outage, missing configuration and shutdown. Docker verification remains deferred. Groq access, provider quotas, actual billing, hosting, deployment permissions and repository destination remain open.
 
-Phase 5 preserves historical estimates without repricing them. For Phase 6 revalidate Groq access, documentation and pricing. Only eligible failures may transfer the conversation to another vendor. Commit failed primary and pending fallback together before the second dispatch, keep the logical request open and share one budget unit and deadline.
+Phase 6 commits failed primary and pending fallback together before a second dispatch. Only transient failures qualify. Historical amounts remain independent of current rates. Proposed live check after explicit approval uses one private gateway request with a mocked Gemini 429 and at most one real Groq generation, capped at 64 output tokens. Verify both rows, one consumed unit and admin totals, then revoke the temporary key. Do not retry.
+
+Phase 7 review checklist includes a practical configurable maximum budget, per-key and process-wide concurrency protection, patched Node.js, Docker build verification, secret scanning across Git history, a local database stop/restart check and independent developer source review. These remain open.

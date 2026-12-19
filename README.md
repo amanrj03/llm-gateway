@@ -1,10 +1,14 @@
 # RentOk minimal LLM gateway
 
-Phase 5 provides a protected Gemini chat endpoint, PostgreSQL admission and accounting, and administrative key and usage APIs. Integration tests exercise the actual handlers with mocked provider HTTP and real local PostgreSQL. Live gateway verification, fallback and public deployment are pending.
+The protected gateway uses Gemini first, optional Groq fallback, PostgreSQL admission and durable accounting. The automated suite uses real local PostgreSQL and mocked provider HTTP. Live Groq verification and public deployment are pending.
+
+### Phase 5 live verification
+
+On 19 December 2026 one authorized local gateway request returned HTTP 200 from Gemini. Provider latency was 702 ms and the recorded logical interval was 735 ms. Google reported 8 input, 2 output and 10 total tokens. The USD 0.0000050000 list-price estimate matched the stored amount and administrative report. There was exactly one real provider call, one consumed budget unit, one logical record and one attempt. Exhaustion returned 429 and revocation returned 401 with no further provider calls. This single observation cannot establish typical latency or availability.
 
 ## Request budgets
 
-The internal [admission service](src/modules/budget/budget.service.js) accepts a verified key ID and a server-generated request UUID after chat validation. PostgreSQL rechecks active status and available capacity while incrementing the counter. The same transaction creates a pending UsageLog. Each committed admission consumes one lifetime unit, even if later processing fails. No automatic reset or refund exists. A future fallback shares the original admission. Request counts do not cap monetary spend.
+The internal [admission service](src/modules/budget/budget.service.js) accepts a verified key ID and a server-generated request UUID after chat validation. PostgreSQL rechecks active status and available capacity while incrementing the counter. The same transaction creates a pending UsageLog. Each committed admission consumes one lifetime unit, even if later processing fails. No automatic reset or refund exists. Fallback shares the original admission. Request counts do not cap monetary spend.
 
 Invalid credentials or bodies, inactive keys, exhausted keys and rolled-back transactions consume nothing. Client retries have fresh IDs and can spend additional units. A crash after commit leaves a consumed unit and visible pending record. Never replay an uncertain commit automatically.
 
@@ -58,7 +62,10 @@ Git may flag the sandbox-owned .git directory when run as the Windows account. A
 | LOG_LEVEL | info by default, also debug, warn, error or fatal |
 | GEMINI_API_KEY | Required only on Gemini invocation. Store privately |
 | GEMINI_MODEL | Defaults to gemini-3.1-flash-lite. Other IDs require access and pricing checks |
-| PROVIDER_TIMEOUT_MS | 8000 default per Gemini call, including response consumption |
+| FALLBACK_ENABLED | Exact string true or false. Defaults to false for Gemini alone |
+| GROQ_API_KEY | Private server credential required only when fallback is enabled |
+| GROQ_MODEL | openai/gpt-oss-20b by default. Also accepts openai/gpt-oss-120b |
+| PROVIDER_TIMEOUT_MS | 8000 default per provider call, including response consumption |
 | REQUEST_DEADLINE_MS | 20000 default overall bound. An earlier shared deadline takes precedence |
 
 Both timeout settings accept positive integer milliseconds up to 120000. Neither controls health checks.
@@ -144,7 +151,7 @@ The 20-second execution deadline starts at Express ingress before authentication
 | Malformed provider response | 502 PROVIDER_INVALID_RESPONSE |
 | Attempt creation or finalization failed | 503 ACCOUNTING_UNAVAILABLE |
 
-Failure to persist intent prevents dispatch. The gateway tries to mark the request failed if no attempt exists. A failed finalization transaction withholds generated text and leaves pending records on rollback. A lost commit acknowledgement can mean the write actually succeeded. A pending attempt proves intent only. Never infer dispatch, zero cost or eligibility for automatic replay from it. No automatic refunds, reconciliation worker or fallback.
+Failure to persist intent prevents dispatch. The gateway tries to mark the request failed if no attempt exists. A failed finalization transaction withholds generated text and leaves pending records on rollback. A lost commit acknowledgement can mean the write actually succeeded. A pending attempt proves intent only. Never infer dispatch, zero cost or eligibility for automatic replay from it. No automatic refunds or reconciliation worker.
 
 ### GET /admin/usage/:keyId
 
@@ -213,7 +220,7 @@ Missing fields remain null. For estimates only, omitted cache hits follow the [G
 
 One abort signal combines caller cancellation with the shortest applicable timeout, including an optional absolute deadlineAt in Unix milliseconds. Aborting locally cannot guarantee remote cancellation or prevent billing. See [troubleshooting](https://ai.google.dev/gemini-api/docs/troubleshooting) and [Google error structure](https://google.aip.dev/193).
 
-| Outcome | Code suffix after PROVIDER_ | Future fallback candidate |
+| Gemini outcome | Code suffix after PROVIDER_ | Fallback candidate |
 | --- | --- | --- |
 | Network failure or per-call timeout | NETWORK_ERROR, TIMEOUT | Yes, if time remains |
 | 429 or 500/502/503/504 | RATE_LIMITED, UNAVAILABLE | Yes, if time remains |
@@ -222,4 +229,31 @@ One abort signal combines caller cancellation with the shortest applicable timeo
 | Refusal, unexpected body or other HTTP status | SAFETY_BLOCKED, INVALID_RESPONSE, HTTP_ERROR | No |
 | Caller abort or overall timeout | CANCELLED, DEADLINE_EXCEEDED | No |
 
-ProviderError carries sanitized status, timing, usage and cost where known. Never forward exception objects to clients. Fallback eligibility is metadata only. This phase has no fallback implementation.
+ProviderError carries sanitized status, timing, usage and cost where known. Never forward exception objects to clients.
+
+## Optional Groq fallback
+
+Leave FALLBACK_ENABLED=false for Gemini alone. To opt in, configure GROQ_API_KEY privately, choose a supported GROQ_MODEL and set FALLBACK_ENABLED=true before starting the server. Startup rejects missing or malformed settings. Configuration validation cannot prove remote authentication, availability or billing tier. Keep credentials out of source control. Run `npm test -- tests/groq.test.js tests/gateway.test.js` for deterministic verification.
+
+Only network failure, per-provider timeout, 429 or HTTP 500/502/503/504 qualify. No retries or third attempt. Local validation, budget, authentication, model and configuration failures, malformed completions, safety refusals, cancellation, deadline exhaustion and accounting failures never qualify. Neither provider nor destination is caller-selectable.
+
+One execution deadline starts at Express ingress. Both calls use the smaller of the per-provider limit and time remaining. The router requires at least 250 ms remaining before the transition and again after commit. This fixed guard avoids starting a second remote call at the deadline. A failed Gemini attempt and pending Groq attempt commit together, leaving the request pending. Rollback stops dispatch with 503 ACCOUNTING_UNAVAILABLE. After commit, NOT_DISPATCHED_CANCELLED or NOT_DISPATCHED_DEADLINE identifies known skipped dispatch with null latency, usage and cost. A cancellation after dispatch cannot establish whether processing or billing stopped. The deadline excludes any additional time required for cleanup and response delivery.
+
+Groq receives the same conversation, including system instructions. Evaluate both vendors' terms before enabling. Timeout can incur duplicate charges. A secondary success returns Groq's actual model, answer, usage, estimatedCost and latency for that attempt alone. Each administrative history item includes knownEstimatedCost and unknownCostAttempts across its attempts. Lifetime totals use persisted amounts. A missing optional count increments incompleteUsageAttempts even when cost is known. Output subtotals combine provider-reported counts with different reasoning semantics. Never add thinking totals to those aggregate output counts.
+
+If both transient calls fail, expect 503 ALL_PROVIDERS_FAILED, except a final timeout or exhausted deadline returns 504. Secondary refusals remain 422, invalid responses 502, and configuration failures 503. Client cancellation stops routing and records cancellation where possible. No fabricated retry interval.
+
+### Groq documentation checked 19 December 2026
+
+[Production models](https://console.groq.com/docs/models) and standard model-card USD per million tokens
+
+| Model | Input | Cached input | Output |
+| --- | ---: | ---: | ---: |
+| [GPT-OSS 20B](https://console.groq.com/docs/model/openai/gpt-oss-20b) | 0.17 | 0.09 | 0.36 |
+| [GPT-OSS 120B](https://console.groq.com/docs/model/openai/gpt-oss-120b) | 0.33 | 0.17 | 0.71 |
+
+The [cache guide](https://console.groq.com/docs/prompt-caching) describes a 50% discount. Estimates use the model cards' displayed cached rates, which differ slightly from exact halves. Missing hits receive no discount. [Free plan limits](https://console.groq.com/docs/rate-limits) list both models at 10 requests/minute, 100/day, 8,000 tokens/minute and 200,000/day. Check actual organization limits before use. Rates are list estimates, independent of actual invoices.
+
+[Chat completions](https://console.groq.com/docs/api-reference) uses POST https://api.groq.com/openai/v1/chat/completions with server-side Bearer authorization. [Message roles](https://console.groq.com/docs/text-chat) pass through unchanged. Set stream=false, max_completion_tokens, [low reasoning effort and include_reasoning=false](https://console.groq.com/docs/reasoning). Only assistant content with stop or length is returned. Reject explicit [refusals](https://github.com/groq/groq-python/blob/main/src/groq/types/chat/chat_completion_message.py), unsupported [finish reasons](https://github.com/groq/groq-typescript/blob/main/src/resources/chat/completions.ts) and malformed completions. Free-form refusal text cannot reliably be classified. [HTTP errors](https://console.groq.com/docs/errors) are sanitized.
+
+The [usage contract](https://github.com/groq/groq-typescript/blob/main/src/resources/completions.ts) maps prompt_tokens, completion_tokens and total_tokens directly. prompt_tokens_details.cached_tokens is a subset of input. completion_tokens_details.reasoning_tokens is a subset of completion, so charge completion once. Optional counts stay null if absent. For a mocked 10 input tokens with 4 cached and 5 completion tokens including 3 reasoning, the 20B estimate is (6 × 0.17 + 4 × 0.09 + 5 × 0.36) / 1000000 = USD 0.0000031800. An earlier timed-out Gemini attempt can still have unknown cost.

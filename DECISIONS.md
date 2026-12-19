@@ -1,19 +1,24 @@
 # Gateway design review
 
-19 December 2026 · The developer reviewed the AI-assisted design and approved D1–D4. D5 has conditional approval. The developer retained Node 22 after compatibility review and requested configurable provider and total timeouts.
+19 December 2026 · The developer approved D1–D4 and the bounded fallback implementation in D5 after AI-assisted review. Live Groq verification requires separate authorization. The developer retained Node 22 after compatibility review and requested configurable provider and total timeouts.
 
 Phase 5 connects protected chat to Gemini with durable accounting. Automated gateway tests used real PostgreSQL and mocked provider HTTP. An independently authorized local HTTP check verified one real Gemini call through the full gateway on 19 December 2026, separate from the Phase 3 adapter test.
 
 ## Current scope
 
-One Express service authenticates callers and forwards bounded chat requests to Gemini. PostgreSQL enforces each key’s request allowance and retains usage for every attempt. Administrators can inspect spend and incomplete records without seeing conversations. Fallback and public deployment remain pending.
+One Express service authenticates callers and forwards bounded chat requests to Gemini with optional Groq fallback. PostgreSQL enforces each key’s request allowance and retains usage for every attempt. Administrators can inspect spend and incomplete records without seeing conversations. Live Groq verification and public deployment remain pending.
 
 ```mermaid
 flowchart TD
   C[Client] --> A[Request ID, virtual key, input checks]
   A --> B[PostgreSQL transaction, reserve and create pending request]
   B --> P[Record attempt and call Gemini]
-  P --> U[Commit attempt and request outcome together]
+  P -->|Terminal| U[Commit attempt and request outcome together]
+  P -->|Eligible and enabled| T[Commit failed Gemini and pending Groq together]
+  T --> Q{Connected and time left?}
+  Q -->|Yes| G[Call Groq once]
+  Q -->|No| U
+  G --> U
   U --> R[Normalized response or safe error]
   M[Admin bearer] --> K[Key management and spend query]
   K --> D[(PostgreSQL)]
@@ -115,7 +120,7 @@ If revocation wins the lock, the waiting reservation fails. If admission wins, r
 
 **Options** — Fail fast minimizes exposure and latency. One same-provider retry can recover a brief fault but shares the outage. A second vendor offers independent capacity.
 
-**Recommendation** — Subject to approval for both vendors, try Gemini once and Groq at most once for transport interruptions, timeouts, 429 or 500/502/503/504. Start with a 20-second total deadline, up to 8 seconds per provider clipped to remaining time with time reserved for storage. Bound database waits and abort outbound calls on expiry or disconnect. Skip fallback without time left. No implicit retries.
+**Implemented policy** — Try Gemini once and optionally Groq once for network failure, per-call timeout, 429 or 500/502/503/504. A single 20-second deadline from ingress prevents doubling the execution allowance. Each provider gets at most eight seconds including body consumption, clipped to time left. A fixed 250 ms minimum before and after the transition avoids starting a second call with almost no time. This is a heuristic, not a measured latency guarantee. Keeping it fixed avoids another deployment setting until we have latency data. Durable cleanup and response delivery may outlast the execution deadline.
 
 **Reasoning** — A different vendor may remain available during an outage. Never reroute refusals, invalid inputs, local failures, client cancellations, ambiguous safety outcomes or provider credential/configuration errors. Surface configuration faults internally for correction. Return safe 503 on unavailable providers and 422 on explicit refusal.
 
@@ -125,7 +130,13 @@ If revocation wins the lock, the waiting reservation fails. If admission wins, r
 
 **Verification** — Simulate all branches, inspect call counts and timings, check sanitized failures, then smoke-test each provider with approved access.
 
-**Developer decision** — Conditionally approved subject to current documentation, access and credentials. The developer accepts second-vendor disclosure, increased latency and possible double billing. Revisit configurable deadlines after smoke tests and clip fallback to remaining time.
+**Developer decision** — The developer approved one admitted request, at most two separately recorded attempts, and a shared deadline. They accepted second-vendor disclosure, increased latency and possible double billing. The default is Gemini alone. Enabling fallback is explicit. No new live calls were authorized in Phase 6.
+
+**Phase 6 implementation.** Gemini remains primary because the full local gateway succeeded with it in Phase 5. Groq offers independent capacity and a compatible text contract. Among its production options, GPT-OSS 20B has lower published prices and higher advertised throughput than 120B. The larger model may serve demanding tasks better. The gateway prioritizes a low-cost fallback with low reasoning effort and never chooses a model from caller input. Model cards and caveats appear in [the pricing notes](README.md#groq-documentation-checked-19-december-2026).
+
+One admission represents the caller's request. Another increment would charge the caller for our recovery policy. A second attempt still creates independent provider exposure, so a short transaction records the failed primary and pending secondary together before dispatch. The logical row stays pending until the final transaction. A rollback leaves the prior durable state and stops execution. A lost acknowledgement or crash can leave intent with no evidence of delivery. Explicitly skipped secondary dispatch carries a distinct error code and unknown usage. An active call interrupted by cancellation may already have incurred charges. Never retry accounting ambiguity by repeating inference.
+
+An explicit safety refusal ends routing because sending it elsewhere could bypass a safety decision. Free-form refusals and lost responses cannot always be identified. The adapter only returns assistant content and omits reasoning. Gemini counts thoughts separately. Groq includes reasoning within completion tokens. Historical snapshots preserve that distinction. The serving response describes only its own attempt. Administrative history shows per-request known estimated subtotal and unknown-cost count. Both are required to interpret partial expenditure.
 
 ### Provider evidence checked 19 December 2026
 
