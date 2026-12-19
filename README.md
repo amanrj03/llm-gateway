@@ -4,6 +4,8 @@ The protected gateway uses Gemini first, optional Groq fallback, PostgreSQL admi
 
 ### Verification history
 
+Phase 7 passed 130/130 tests on Windows with Node 22.17.1 and an isolated Node 22.24.0 on 19 December 2026. The suite used real local PostgreSQL and mocked provider HTTP. No live Phase 7 calls. The project cluster restarted with the same development usage and attempt checksums. Both npm audits reported zero known vulnerabilities. Docker execution is blocked by the unavailable local Linux engine. See the [developer review checklist](docs/SECURITY-REVIEW.md).
+
 Phase 3 exercised the Gemini adapter directly with one live call (1,264 ms). Phase 5 exercised the protected HTTP route and PostgreSQL accounting. The Phase 6 automated suite passed 113/113 with both providers mocked. The separate Phase 6 check below contacted only Groq.
 
 #### Phase 6 private fallback verification
@@ -70,15 +72,56 @@ Git may flag the sandbox-owned .git directory when run as the Windows account. A
 | NODE_ENV | development by default, test or production. Only production binds to all interfaces |
 | PORT | 3000 by default, 1–65535 |
 | LOG_LEVEL | info by default, also debug, warn, error or fatal |
-| GEMINI_API_KEY | Required only on Gemini invocation. Store privately |
+| GEMINI_API_KEY | Required at production startup and for Gemini invocation. Store privately |
 | GEMINI_MODEL | Defaults to gemini-3.1-flash-lite. Other IDs require access and pricing checks |
 | FALLBACK_ENABLED | Exact string true or false. Defaults to false for Gemini alone |
 | GROQ_API_KEY | Private server credential required only when fallback is enabled |
 | GROQ_MODEL | openai/gpt-oss-20b by default. Also accepts openai/gpt-oss-120b |
 | PROVIDER_TIMEOUT_MS | 8000 default per provider call, including response consumption |
 | REQUEST_DEADLINE_MS | 20000 default overall bound. An earlier shared deadline takes precedence |
+| MAX_KEY_REQUEST_LIMIT | 1000 default. Positive integer up to 2147483647 |
+| KEY_RATE_LIMIT_REQUESTS | 10 per authenticated key per window. Maximum 1000000 |
+| KEY_RATE_LIMIT_WINDOW_MS | 60000 ms fixed window. Maximum 86400000 |
+| MAX_CONCURRENT_REQUESTS_PER_KEY | 2 simultaneous logical executions per key. Maximum 10000 |
+| MAX_CONCURRENT_INFERENCE_REQUESTS | 10 simultaneous logical executions across the instance. Maximum 10000 |
 
 Both timeout settings accept positive integer milliseconds up to 120000. Neither controls health checks.
+
+## Single-instance security policy
+
+All five limit settings require positive integers. Issue or change a lifetime request budget within the configured ceiling. A larger value within the database integer range returns 400 REQUEST_LIMIT_EXCEEDED. Older oversized keys retain their existing allowance. List and disable them before lowering a ceiling, then reduce their limit to at least the consumed amount. If consumption already exceeds the ceiling, keep the key disabled and issue a replacement or explicitly raise the ceiling. Never reset usage to make it fit.
+
+After the server assigns a UUID, chat applies a shared pre-authentication ceiling of 100 requests per one-second fixed window. This bounds virtual-key lookup traffic without collecting addresses. Express proxy trust stays off. Forwarded addresses cannot change the counters. An attacker can exhaust shared capacity, so use platform edge controls on all routes, including health and admin. Admin endpoints require their own bearer credential. Restrict admin reachability at the edge where possible.
+
+Virtual authentication precedes the 32 KiB JSON parser and strict schema. Malformed JSON returns 400 and unsupported media or encoding returns 415 UNSUPPORTED_MEDIA_TYPE. Responses use no-store, nosniff, no-referrer, same-origin resource policy and restrictive CSP. No browser CORS permission is granted. Terminate HTTPS at the edge and enforce HTTPS redirects there. Transport limits are 16 KiB headers, 10 s header receipt, 30 s request receipt, 5 s idle keep-alive, 100 requests per socket and 256 connections. HTTP parser rejections can occur before Express assigns an ID.
+
+Valid chat consumes a short-term slot even if concurrency, configuration or persistent budget checks later reject it. Fixed windows start together per map on a monotonic clock. The first request after expiry clears the map and opens the next window. At most 10000 authenticated IDs are retained. The next new ID is refused until expiry. A boundary can allow two bursts. Process restart clears all local counters. Multiple instances or overlapping deployments multiply capacity.
+
+| Response | Meaning |
+| --- | --- |
+| 429 AUTH_RATE_LIMIT_EXCEEDED | Shared chat window full |
+| 429 RATE_LIMIT_EXCEEDED | Authenticated key window full |
+| 429 KEY_CONCURRENCY_EXCEEDED | Key already at capacity |
+| 503 GATEWAY_OVERLOADED | Instance busy, draining or rate map full |
+
+Only the two window errors include Retry-After, rounded up to seconds. Concurrency checks run synchronously, key first and global second. Both counts increment together or neither changes. No queue. Provider configuration and deadline checks precede atomic admission. A finally block returns both permits after the route finishes its work, including fallback and accounting. PostgreSQL remains authoritative for lifetime units. No rejection before committed admission consumes a unit.
+
+## Production and Docker
+
+Use a clean checkout and explicit NODE_ENV=production. Inject a credentialed PostgreSQL URL with a database name, percent-encoded credentials and verified TLS for remote connections. Use a dedicated runtime role with only necessary read, insert and update privileges. Use a separate migration role. Supply a new high-entropy ADMIN_API_KEY, GEMINI_API_KEY and the intended model. Enable FALLBACK_ENABLED=true only with GROQ_API_KEY and the selected GROQ_MODEL. Invalid settings stop startup with field names. Syntax checks cannot establish provider entitlement. Avoid debug logging, secret build arguments and committing environment files.
+
+Run migrations once from a trusted release environment with the full lockfile install, production environment and migration URL. The slim runtime omits the Prisma CLI. The build generates the client from the schema without database credentials and installs runtime dependencies with npm ci --omit=dev. The final non-root process runs Node directly.
+
+```sh
+npm ci
+npm run db:migrate
+docker build -t rentok-gateway:local .
+docker run --rm --stop-timeout 30 -p 127.0.0.1:3000:3000 \
+  -e DATABASE_URL -e ADMIN_API_KEY -e GEMINI_API_KEY -e GEMINI_MODEL \
+  -e FALLBACK_ENABLED -e GROQ_API_KEY -e GROQ_MODEL rentok-gateway:local
+```
+
+For private container verification supply an isolated container-reachable PostgreSQL database and disposable test credentials. Run only the readiness probe below. The host loopback address inside a container refers to that container. Use the platform PORT for deployment. Recheck the base image patch and rebuild before release. See [hosting and approval steps](docs/IMPLEMENTATION-PLAN.md#phase-8-proposal).
 
 ## Readiness
 
@@ -88,7 +131,7 @@ curl -i http://127.0.0.1:3000/health
 
 GET /health performs SELECT 1 with a three-second response bound. Expect HTTP 200 with status ok and requestId or HTTP 503 with error.code DATABASE_UNAVAILABLE. The X-Request-Id header matches the JSON requestId. Readiness checks connectivity only. It does not validate migration state. Unknown routes return 404.
 
-The app builds middleware in src/app.js. The server owns the listener and Prisma lifecycle. SIGINT and SIGTERM stop admission and drain connections with a ten-second shutdown limit. Logs contain route templates and safe operational metadata. Never send arbitrary errors, messages, request objects or credentials to the logger.
+The app builds middleware in src/app.js. SIGINT and SIGTERM close the listener, prevent new inference admission and wait for HTTP and active inference accounting before disconnecting Prisma. The process exits with status 1 if still running after 25 seconds. Allow at least 30 seconds at the host. A forced exit can leave pending rows and uncertain external charges. Health serves as readiness for this single service. It never contacts providers. Avoid treating database downtime as a reason to restart repeatedly. Logs contain route templates and safe operational metadata. Never send arbitrary errors, messages, request objects or credentials to the logger.
 
 See [design review](DECISIONS.md), [plan](docs/IMPLEMENTATION-PLAN.md) and [AI log](AI-LOG.md).
 
@@ -98,7 +141,7 @@ All admin routes require Authorization with a Bearer admin credential. Missing, 
 
 | Route | Behavior |
 | --- | --- |
-| POST /admin/keys | 201. Only name (trimmed, 1–100 characters, no gateway credentials) and requestLimit (integer 1–2147483647). Save data.apiKey securely now. It cannot be retrieved later. |
+| POST /admin/keys | 201. Only name (trimmed, 1–100 characters, no gateway credentials) and requestLimit (integer 1 through MAX_KEY_REQUEST_LIMIT). Save data.apiKey securely now. It cannot be retrieved later. |
 | GET /admin/keys | 200. Safe metadata ordered by ascending UUID. Default limit 20, maximum 50. Pass nextCursor as after until null. Concurrent inserts can require a fresh scan. |
 | PATCH /admin/keys/:id | 200. Send requestLimit, isActive or both. Missing UUID resource returns 404 KEY_NOT_FOUND. No deletion or name changes. |
 

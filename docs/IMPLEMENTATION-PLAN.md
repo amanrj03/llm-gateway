@@ -1,18 +1,18 @@
 # RentOk gateway implementation plan
 
-Phase 6 · 19 December 2026 · Bounded fallback passed automated tests and a separate private live Groq check. Phase 7 awaits approval.
+Phase 7 · 19 December 2026 · The developer approved Phase 6 after AI-assisted review. Local hardening passed 130/130 tests with mocked providers on Node 22.17.1 and 22.24.0. Docker execution is blocked. [Personal review](SECURITY-REVIEW.md) and Phase 8 approval are pending.
 
 The 82-test baseline passed. All 113 deterministic tests passed after adding 15 Groq and 16 routing cases. With fallback enabled, a ten-call HTTP race with one unit produced one success and nine budget rejections, one mocked Gemini call and one mocked Groq call. The two existing migrations were sufficient.
 
 The developer approved implementation of D1–D5 after AI-assisted review. See [decisions](../DECISIONS.md). All six routes are mounted by the server. Automated tests use mocked Gemini and Groq HTTP and real PostgreSQL. Local fallback remains disabled. One private process enabled fallback temporarily. Public deployment and independent source review remain pending.
 
-Phase 3 retained all 24 tests and added 25 deterministic provider and pricing cases. All 49 passed. After developer confirmation of free-tier status, one private 64-token-capped call authenticated successfully with the configured and reported model gemini-3.1-flash-lite. The greeting completed normally (stop) in 1,264 ms. Usage was 8 input, 2 output and 10 total tokens. Thinking and cached counts were unreported. The USD 0.0000050000 list-price estimate reconciled. No retries. Personal security review remains open. The full local database stop/restart cycle remains untested.
+Phase 3 retained all 24 tests and added 25 deterministic provider and pricing cases. All 49 passed. After developer confirmation of free-tier status, one private 64-token-capped call authenticated successfully with the configured and reported model gemini-3.1-flash-lite. The greeting completed normally (stop) in 1,264 ms. Usage was 8 input, 2 output and 10 total tokens. Thinking and cached counts were unreported. The USD 0.0000050000 list-price estimate reconciled. No retries. Personal security review remains open.
 
 Phase 4 implemented atomic admission. Phase 5 added nullable usage details and pricing snapshots on both isolated databases, committed intent before dispatch, atomic terminal updates, protected chat and authenticated history. A synthetic second attempt verifies aggregation only.
 
 Separate live verification passed through the local gateway. Health and chat returned 200. One real gemini-3.1-flash-lite call finished normally in 702 ms under a 64-token cap. One unit was consumed, with one successful logical request and one successful attempt retained. The 8 input and 2 output tokens reconciled to 10 total. Thinking and cached counts stayed null. The stored snapshot and admin report agreed with the independent USD 0.0000050000 estimate. Exhaustion returned 429, cleanup revoked the key and revoked access returned 401. No further provider calls occurred. Public deployment and independent source review remain pending.
 
-Before deployment add a configurable practical maximum to requestLimit creation and updates, update Node to a patched 22 LTS release and retest. A large quota permits an immediate burst that can exhaust provider capacity and database connections. Review a host rate limit plus small per-key and process-wide in-flight limits before admission. Local limits multiply across replicas. No distributed limiter or queue has been added.
+Phase 7 added issuance, rate and concurrency limits before admission. Local limits reset on restart and multiply across replicas. No distributed limiter or queue.
 
 ## Assignment boundary
 
@@ -73,7 +73,7 @@ Each phase ends with verification, a report and developer review. Estimates incl
 | 4 Admission | 1.25 | Prove atomicity and rollback with real PostgreSQL |
 | 5 Accounting | 1.5 | Verify decimal arithmetic, missing metadata, aggregates and interrupted writes |
 | 6 Groq and resilience | 1.25 | Verify second adapter, refusal rules, timeout and fallback matrix |
-| 7 Review | 1.5 | Run suite, inspect sensitive paths with developer and check real provider calls |
+| 7 Review | 1.5 | Harden, test with mocks, inspect sensitive paths and prepare developer checklist |
 | 8 Deployment | 1.5 | Compare current hosting costs, sleep, secrets and DB connectivity. Obtain approval, verify Docker, migrations and public curl checks |
 | 9 Handoff | 1.25 | Verify README, decisions, AI record, file-linked learning guide, interview and demo script, submission checklist |
 | 10 Stretch | 0 | Deferred |
@@ -82,10 +82,22 @@ Total 13 hours. If time slips, reconsider fallback complexity with developer app
 
 ## Current dependencies
 
-Git initialized locally. Node 22.17.1 retained and pinned dependencies verified with strict engine checks. Consider a patched Node 22 before launch. Both isolated PostgreSQL 18 databases migrated. Ten foundation tests passed. HTTP smoke checks covered readiness, database outage, missing configuration and shutdown. Docker verification remains deferred. Groq access, provider quotas, actual billing, hosting, deployment permissions and repository destination remain open.
+Both isolated PostgreSQL 18 databases have two matching migrations and seven validated check constraints each. The cluster restarted with matching checksums for two logical records and three attempts. No existing development keys exceeded 1000. The installed runtime remains unchanged. Use patched Node 22.24.0 or a later verified 22.x security release.
 
 Phase 6 commits failed primary and pending fallback together before a second dispatch. Only transient failures qualify. Historical amounts remain independent of current rates. The 19 December private check followed the Phase 3 direct Gemini test and Phase 5 protected Gemini check. Unlike the 113 automated cases, it used real Groq HTTP after a synthetic Gemini 429. An independent read confirmed the failed primary and pending secondary before dispatch.
 
 One real openai/gpt-oss-20b completion under a 64-token cap returned HTTP 200 and finished with stop in 1,000 ms (1,040 ms logical). One unit, one successful request and two attempts remained. The 95 tokens comprised 78 input and 17 completion including 7 reasoning. Cache count stayed null. The stored rates, independent estimate and admin known subtotal agreed at USD 0.0000193800. The synthetic primary retained unknown cost and caused zero real Gemini calls. No retry occurred. Exhaustion returned 429 and revoked access returned 401 without provider activity. The isolated gateway shut down.
 
-Phase 7 review checklist includes a practical configurable maximum budget, per-key and process-wide concurrency protection, patched Node.js, Docker build verification, secret scanning across Git history, a local database stop/restart check and independent developer source review. These remain open.
+Both npm audits returned zero findings. Local history, staged and tracked file checks found no matching credential patterns. No live provider requests in Phase 7. Docker dependency installation, Prisma generation and production imports were rehearsed on Windows. Linux image build and startup remain unverified.
+
+## Phase 8 proposal
+
+Hosting documentation checked 19 December 2026. Recheck availability and cost before provisioning. Estimates exclude provider charges, taxes and usage above plan allowances.
+
+* **Recommended for a low-traffic demo** — One [Render Docker web service](https://render.com/docs/docker) with [platform HTTPS and secrets](https://render.com/docs/web-services) and [Neon Free PostgreSQL](https://neon.com/docs/introduction/plans). Estimate USD 0/month within both free allowances. [Render Free](https://render.com/docs/free) includes 750 instance hours per workspace each month, sleeps after 15 minutes idle and can take about a minute to wake. Render Free Postgres expires after 30 days. Use persistent Neon storage instead. Neon Free lists 1 GB and 100 CU-hours per project with compute sleeping after five minutes. A cold database may exceed the two-second pool connection timeout. Check readiness before the demo and monitor consumption from frequent probes.
+* **Alternative** — [Railway Hobby](https://docs.railway.com/pricing/plans) with the same Neon database starts at USD 5/month including USD 5 of usage, with extra usage billed. It supports [Dockerfile builds and variables](https://docs.railway.com/guides/dockerfiles) and [public HTTPS](https://docs.railway.com/guides/public-networking). Leave [Serverless](https://docs.railway.com/deployments/serverless) disabled to avoid gateway sleep. Database wake latency still applies.
+
+1. Obtain explicit approval for the destination, repository access, service costs and deployment. Finish independent review. Verify the image privately, test readiness and drain, and confirm host termination grace.
+2. Provision managed PostgreSQL near the service. Verify TLS, least privilege, backups, recovery and connection capacity. Apply migrations once in a trusted release environment. Verify migration history separately from health.
+3. Configure one instance, runtime secrets, production mode, host PORT, model IDs, explicit fallback and conservative limits. Restrict admin access, apply edge abuse controls and confirm HTTPS.
+4. Check readiness, sanitized authentication errors and administrative access. Use a dedicated low-budget key. Require fresh authorization before live inference. Reconcile usage, revoke the key, inspect redacted logs and retain records. Roll back to a compatible prior image on failure. Avoid database resets and automatic inference replay.

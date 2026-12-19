@@ -1,0 +1,21 @@
+# Developer review checklist
+
+Independent review is pending. For each row trace a request in the source, verify the invariant against the named branch or test and explain the last column before marking it complete.
+
+| Inspect | Purpose and invariant | Manual check | Interview question |
+| --- | --- | --- | --- |
+| [generateKey, digest](../src/lib/keys.js) and [createKey](../src/modules/keys/keys.service.js) | Generate 32 random bytes and return the bearer once. Store SHA-256 and a display prefix. | Compare create, list, update and usage projections. Search logs for raw fields. | Why does a high-entropy random key allow a fast digest? |
+| [requireAdmin, requireVirtualKey](../src/middleware/auth.js) | Separate admin and caller authority. Compare fixed-length admin digests with timingSafeEqual. | Check duplicate headers, prefixes, active flags and lookup errors. | Why check revocation again inside admission? |
+| [updateKey](../src/modules/keys/keys.service.js) and [keysRouter](../src/modules/keys/keys.routes.js) | Constrain issuance and preserve consumed units. | Follow both limit edits and a concurrent reduction below usage. | What happens when the configured ceiling drops? |
+| [acquire, windowCounter](../src/middleware/protection.js) and [mountChat](../src/modules/chat/chat.routes.js) | Bound traffic and in-flight work before charging. | Check expiry, map cap, both checks before increment and finally after errors or disconnect. | What changes with a second replica? |
+| [admitRequest](../src/modules/budget/budget.service.js) | Serialize contenders on the key row. | Trace tagged UPDATE predicates, RETURNING and the losing transaction in budget.test.js. | How can two reads of the last unit cause overspend? |
+| [admitRequest](../src/modules/budget/budget.service.js) and [beginAttempt](../src/modules/usage/attempts.js) | Commit pending usage with admission, then record intent before dispatch. | Simulate failed inserts and lost acknowledgement. Distinguish a rolled-back reservation from committed intent. | When can a consumed unit have no provider attempt? |
+| [postJson](../src/providers/provider-http.js), [Gemini](../src/providers/gemini.js), [Groq](../src/providers/groq.js) | Keep credentials on fixed HTTPS origins. Bound fetch and body reading. | Check redirect rejection, header placement, abort propagation and visibility of generated content. | Can cancellation prove no charge occurred? |
+| [ProviderError](../src/providers/provider-errors.js) and [routeProviders](../src/providers/provider-router.js) | Only eligible transient failures may switch once. | Check auth, safety, invalid response, 429, timeout and the two 250 ms guards. | Why exclude malformed output? |
+| [transitionToGroq, finalizeRequest](../src/modules/usage/attempts.js) | Commit both transition writes together. Deliver success after finalization. | Trace rollback and the post-commit cancellation branch. Check that network I/O stays outside transactions. | What if the process dies before fetch? |
+| [estimateCost](../src/lib/token-cost.js) and [pricingSnapshot](../src/config/pricing.js) | Preserve exact historical cost with provider-specific reasoning treatment. | Recalculate a cached request and one with missing totals. Inspect null propagation. | Why is Groq reasoning different from Gemini thinking? |
+| [summary, getUsage](../src/modules/usage/usage.service.js) | Aggregate stored amounts consistently across outcomes and pages. | Check key-scoped cursor, tagged SQL, Repeatable Read and unknown counts. | When can known spend understate actual spend? |
+| [handleError](../src/middleware/errors.js), [createApp](../src/app.js), [createLogger](../src/lib/logger.js) | Limit errors and logs to safe fields. | Exercise malformed JSON, SQL exceptions, upstream errors and unmatched paths. | Why avoid logging raw exception objects even with redaction? |
+| [parseServerEnv](../src/config/env.js), [server](../src/server.js), [gatewayServer](../src/lib/http-server.js) | Fail closed on bad production settings and bound shutdown. | Check placeholder keys, fallback toggle, secret-free errors, listener limits and disconnected work. | What can remain pending after SIGTERM? |
+
+Run `npm test` against the isolated migrated test database. Provider HTTP is mocked. No live provider call is needed for this review.

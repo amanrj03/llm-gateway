@@ -11,7 +11,8 @@ One Express service authenticates callers and forwards bounded chat requests to 
 ```mermaid
 flowchart TD
   C[Client] --> A[Request ID, virtual key, input checks]
-  A --> B[PostgreSQL transaction, reserve and create pending request]
+  A --> L[Rate window and one logical concurrency permit]
+  L --> B[PostgreSQL transaction, reserve and create pending request]
   B --> P[Record attempt and call Gemini]
   P -->|Terminal| U[Commit attempt and request outcome together]
   P -->|Eligible and enabled| T[Commit failed Gemini and pending Groq together]
@@ -69,6 +70,10 @@ The server requires a separate adm_ credential. A format check screens obvious w
 Authentication attaches only the key ID. Charging here would spend budget before request validation. The reservation transaction rechecks active status and remaining budget because revocation can occur after authentication. Already admitted requests may finish.
 
 ## 3. Budget unit and concurrency
+
+**Phase 7 controls.** A lifetime allowance cannot bound bursts of slow calls. One fixed window needs one counter per active key. Sliding timestamps smooth boundary bursts at higher memory and implementation cost. A shared pre-authentication ceiling bounds chat lookups without trusting proxy headers. It can also deny legitimate clients during floods. Keep edge controls and deploy a single replica. A restart resets temporary controls. Redis and distributed queues would add operational dependencies for a guarantee this deployment does not require.
+
+Valid requests count toward rate even when capacity or PostgreSQL later refuses them. Check the key and instance synchronously before taking either slot. There is no queue or partial acquisition to unwind. One permit spans admission, sequential fallback and durable completion because the attempts never overlap. A finally block releases it on all exits. PostgreSQL commits a lifetime unit alongside its pending record. Pre-admission rejections have no execution to charge. The configured ceiling leaves previous budgets intact.
 
 **Decision** — When does a request consume quota?
 
@@ -178,5 +183,7 @@ The configured and actual model were gemini-3.1-flash-lite. Both request and att
 The one-unit key admitted one request. Exhaustion returned 429 and revocation returned 401, with no additional provider fetches or records. One call cannot establish typical latency or availability.
 
 ## Before submission
+
+**Accounting review.** NOT_DISPATCHED_CANCELLED and NOT_DISPATCHED_DEADLINE confirm a skipped secondary call. Other failures may have reached the provider even when usage is missing. An upstream HTTP rejection can establish contact, while a generic timeout or cancellation alone cannot prove dispatch. Pending records establish intent only. Preserve unknown costs and avoid inference retries for reconciliation. The existing fields convey these limits without rewriting history.
 
 Replace proposals with verified behavior and a three-to-four sentence build summary. Confirm personal reasoning, select the least confident decision and argue both sides. Confirm cuts and boilerplate use. Candidate extra-week work includes reconciling stale pending attempts and handling client retries with idempotency keys. Validate priorities against observed failures.
