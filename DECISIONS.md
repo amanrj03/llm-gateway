@@ -1,12 +1,12 @@
 # Gateway design review
 
-19 December 2026 · The developer approved D1–D4 and the bounded fallback implementation in D5 after AI-assisted review. Live Groq verification requires separate authorization. The developer retained Node 22 after compatibility review and requested configurable provider and total timeouts.
+19 December 2026 · The developer approved D1–D4 and the bounded fallback implementation in D5 after AI-assisted review. The developer later confirmed the Groq Free Plan and authorized one isolated completion. Any further live calls require fresh approval. The developer retained Node 22 after compatibility review and requested configurable provider and total timeouts.
 
 Phase 5 connects protected chat to Gemini with durable accounting. Automated gateway tests used real PostgreSQL and mocked provider HTTP. An independently authorized local HTTP check verified one real Gemini call through the full gateway on 19 December 2026, separate from the Phase 3 adapter test.
 
 ## Current scope
 
-One Express service authenticates callers and forwards bounded chat requests to Gemini with optional Groq fallback. PostgreSQL enforces each key’s request allowance and retains usage for every attempt. Administrators can inspect spend and incomplete records without seeing conversations. Live Groq verification and public deployment remain pending.
+One Express service authenticates callers and forwards bounded chat requests to Gemini with optional Groq fallback. PostgreSQL enforces each key’s request allowance and retains usage for every attempt. Administrators can inspect spend and incomplete records without seeing conversations. Private Groq verification succeeded. Public deployment remains pending.
 
 ```mermaid
 flowchart TD
@@ -130,7 +130,11 @@ If revocation wins the lock, the waiting reservation fails. If admission wins, r
 
 **Verification** — Simulate all branches, inspect call counts and timings, check sanitized failures, then smoke-test each provider with approved access.
 
-**Developer decision** — The developer approved one admitted request, at most two separately recorded attempts, and a shared deadline. They accepted second-vendor disclosure, increased latency and possible double billing. The default is Gemini alone. Enabling fallback is explicit. No new live calls were authorized in Phase 6.
+**Developer decision** — The developer approved one admitted request, at most two separately recorded attempts, and a shared deadline. They accepted second-vendor disclosure, increased latency and possible double billing. The default is Gemini alone. Enabling fallback is explicit. The implementation suite used mocked providers for all 113 tests.
+
+**Phase 6 verification decision.** Phase 3 tested Gemini directly and Phase 5 tested the protected Gemini route. To exercise fallback without a second live vendor call, the private process alone enabled fallback and intercepted Gemini with a synthetic 429. PostgreSQL showed a failed primary and pending secondary before the single live Groq dispatch. The logical request succeeded on one budget unit.
+
+The synthetic attempt retained null usage, cost and pricing snapshot. The interception establishes zero real Gemini spend for this check. A production 429 alone would not establish that. Groq's stored standard-text snapshot for `openai/gpt-oss-20b` dated 2026-12-19 used USD 0.170 input, 0.090 cached input and 0.360 output per million. Missing cache metadata left the count null and all 78 input tokens at regular price. The 17 completion tokens included 7 reasoning tokens. (78 × 0.170 + 17 × 0.360) / 1,000,000 = USD 0.0000193800. Admin history and lifetime totals agreed with this known estimate, with one unknown cost and two incomplete usage breakdowns. Actual charges were not checked.
 
 **Phase 6 implementation.** Gemini remains primary because the full local gateway succeeded with it in Phase 5. Groq offers independent capacity and a compatible text contract. Among its production options, GPT-OSS 20B has lower published prices and higher advertised throughput than 120B. The larger model may serve demanding tasks better. The gateway prioritizes a low-cost fallback with low reasoning effort and never chooses a model from caller input. Model cards and caveats appear in [the pricing notes](README.md#groq-documentation-checked-19-december-2026).
 
@@ -140,7 +144,7 @@ An explicit safety refusal ends routing because sending it elsewhere could bypas
 
 ### Provider evidence checked 19 December 2026
 
-One authorized private request on 19 December 2026 confirmed authentication and access to `gemini-3.1-flash-lite`. The returned model matched configuration. The greeting finished with `stop` in 1,264 ms under a 64-token cap. Google reported 8 input, 2 candidate output and 10 total tokens. Thinking and cache counts remained null. The total reconciled without additional reasoning tokens and the estimate used regular input pricing. (8 × 0.25 + 2 × 1.50) / 1,000,000 = USD 0.0000050000. The developer confirmed free-tier status. Actual billing was not measured. Groq remains unverified.
+One authorized private request on 19 December 2026 confirmed authentication and access to `gemini-3.1-flash-lite`. The returned model matched configuration. The greeting finished with `stop` in 1,264 ms under a 64-token cap. Google reported 8 input, 2 candidate output and 10 total tokens. Thinking and cache counts remained null. The total reconciled without additional reasoning tokens and the estimate used regular input pricing. (8 × 0.25 + 2 × 1.50) / 1,000,000 = USD 0.0000050000. The developer confirmed free-tier status. Actual billing was not measured. This Phase 3 check covered only Gemini.
 
 | Candidate | Text API mapping | Standard USD per million input / output tokens |
 | --- | --- | --- |

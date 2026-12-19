@@ -1,8 +1,18 @@
 # RentOk minimal LLM gateway
 
-The protected gateway uses Gemini first, optional Groq fallback, PostgreSQL admission and durable accounting. The automated suite uses real local PostgreSQL and mocked provider HTTP. Live Groq verification and public deployment are pending.
+The protected gateway uses Gemini first, optional Groq fallback, PostgreSQL admission and durable accounting. The automated suite uses real local PostgreSQL and mocked provider HTTP. A private gateway check also succeeded with a synthetic Gemini 429 and a real Groq completion. Public deployment is pending.
 
-### Phase 5 live verification
+### Verification history
+
+Phase 3 exercised the Gemini adapter directly with one live call (1,264 ms). Phase 5 exercised the protected HTTP route and PostgreSQL accounting. The Phase 6 automated suite passed 113/113 with both providers mocked. The separate Phase 6 check below contacted only Groq.
+
+#### Phase 6 private fallback verification
+
+On 19 December 2026 the loopback gateway intercepted Gemini locally and supplied a synthetic HTTP 429. A separate database connection saw the failed primary and pending Groq attempt before dispatch. Groq accepted one request for `openai/gpt-oss-20b` with low reasoning effort and a 64-token cap. The gateway returned HTTP 200 with visible text and finish reason `stop`. Groq latency was 1,000 ms and logical latency was 1,040 ms.
+
+Groq reported 78 input and 17 completion tokens (95 total). The 7 reasoning tokens were included in the 17. Cache usage stayed null. The successful attempt and admin known subtotal both showed USD 0.0000193800 at list prices. The synthetic attempt had unknown cost in storage and zero real traffic. Actual billing was not measured. One unit covered both attempts. Exhaustion returned 429 and revoked access returned 401 without further provider execution. Fallback remains disabled by default.
+
+#### Phase 5 live verification
 
 On 19 December 2026 one authorized local gateway request returned HTTP 200 from Gemini. Provider latency was 702 ms and the recorded logical interval was 735 ms. Google reported 8 input, 2 output and 10 total tokens. The USD 0.0000050000 list-price estimate matched the stored amount and administrative report. There was exactly one real provider call, one consumed budget unit, one logical record and one attempt. Exhaustion returned 429 and revocation returned 401 with no further provider calls. This single observation cannot establish typical latency or availability.
 

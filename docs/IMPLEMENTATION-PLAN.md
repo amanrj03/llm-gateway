@@ -1,10 +1,10 @@
 # RentOk gateway implementation plan
 
-Phase 6 · 19 December 2026 · Bounded fallback implemented and tested with mocked provider HTTP. Live Groq verification and Phase 7 approval are pending.
+Phase 6 · 19 December 2026 · Bounded fallback passed automated tests and a separate private live Groq check. Phase 7 awaits approval.
 
 The 82-test baseline passed. All 113 deterministic tests passed after adding 15 Groq and 16 routing cases. With fallback enabled, a ten-call HTTP race with one unit produced one success and nine budget rejections, one mocked Gemini call and one mocked Groq call. The two existing migrations were sufficient.
 
-The developer approved implementation of D1–D5 after AI-assisted review. See [decisions](../DECISIONS.md). All six routes are mounted by the server. Automated tests use mocked Gemini and Groq HTTP and real PostgreSQL. Local fallback remains disabled. No live Groq execution or public deployment yet.
+The developer approved implementation of D1–D5 after AI-assisted review. See [decisions](../DECISIONS.md). All six routes are mounted by the server. Automated tests use mocked Gemini and Groq HTTP and real PostgreSQL. Local fallback remains disabled. One private process enabled fallback temporarily. Public deployment and independent source review remain pending.
 
 Phase 3 retained all 24 tests and added 25 deterministic provider and pricing cases. All 49 passed. After developer confirmation of free-tier status, one private 64-token-capped call authenticated successfully with the configured and reported model gemini-3.1-flash-lite. The greeting completed normally (stop) in 1,264 ms. Usage was 8 input, 2 output and 10 total tokens. Thinking and cached counts were unreported. The USD 0.0000050000 list-price estimate reconciled. No retries. Personal security review remains open. The full local database stop/restart cycle remains untested.
 
@@ -84,6 +84,8 @@ Total 13 hours. If time slips, reconsider fallback complexity with developer app
 
 Git initialized locally. Node 22.17.1 retained and pinned dependencies verified with strict engine checks. Consider a patched Node 22 before launch. Both isolated PostgreSQL 18 databases migrated. Ten foundation tests passed. HTTP smoke checks covered readiness, database outage, missing configuration and shutdown. Docker verification remains deferred. Groq access, provider quotas, actual billing, hosting, deployment permissions and repository destination remain open.
 
-Phase 6 commits failed primary and pending fallback together before a second dispatch. Only transient failures qualify. Historical amounts remain independent of current rates. Proposed live check after explicit approval uses one private gateway request with a mocked Gemini 429 and at most one real Groq generation, capped at 64 output tokens. Verify both rows, one consumed unit and admin totals, then revoke the temporary key. Do not retry.
+Phase 6 commits failed primary and pending fallback together before a second dispatch. Only transient failures qualify. Historical amounts remain independent of current rates. The 19 December private check followed the Phase 3 direct Gemini test and Phase 5 protected Gemini check. Unlike the 113 automated cases, it used real Groq HTTP after a synthetic Gemini 429. An independent read confirmed the failed primary and pending secondary before dispatch.
+
+One real openai/gpt-oss-20b completion under a 64-token cap returned HTTP 200 and finished with stop in 1,000 ms (1,040 ms logical). One unit, one successful request and two attempts remained. The 95 tokens comprised 78 input and 17 completion including 7 reasoning. Cache count stayed null. The stored rates, independent estimate and admin known subtotal agreed at USD 0.0000193800. The synthetic primary retained unknown cost and caused zero real Gemini calls. No retry occurred. Exhaustion returned 429 and revoked access returned 401 without provider activity. The isolated gateway shut down.
 
 Phase 7 review checklist includes a practical configurable maximum budget, per-key and process-wide concurrency protection, patched Node.js, Docker build verification, secret scanning across Git history, a local database stop/restart check and independent developer source review. These remain open.
