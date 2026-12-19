@@ -1,6 +1,6 @@
 # RentOk minimal LLM gateway
 
-Phase 2 provides PostgreSQL readiness and authenticated virtual key management. Chat, atomic admission, spend reporting, fallback and public deployment are pending. Virtual authentication runs only in isolated tests until a budgeted gateway route exists.
+Phase 3 provides PostgreSQL readiness, authenticated virtual key management and a private Gemini adapter. Public chat, atomic admission, durable usage accounting, fallback and deployment are pending. Virtual authentication runs only in isolated tests until a budgeted gateway route exists.
 
 ## Local setup
 
@@ -46,8 +46,10 @@ Git may flag the sandbox-owned .git directory when run as the Windows account. A
 | NODE_ENV | development by default, test or production. Only production binds to all interfaces |
 | PORT | 3000 by default, 1–65535 |
 | LOG_LEVEL | info by default, also debug, warn, error or fatal |
-| PROVIDER_TIMEOUT_MS | 8000 default, validated for later provider integration |
-| REQUEST_DEADLINE_MS | 20000 default, validated for later chat handling |
+| GEMINI_API_KEY | Required only on Gemini invocation. Store privately |
+| GEMINI_MODEL | Defaults to gemini-3.1-flash-lite. Other IDs require access and pricing checks |
+| PROVIDER_TIMEOUT_MS | 8000 default per Gemini call, including response consumption |
+| REQUEST_DEADLINE_MS | 20000 default overall bound. An earlier shared deadline takes precedence |
 
 Both timeout settings accept positive integer milliseconds up to 120000. Neither controls health checks.
 
@@ -92,3 +94,69 @@ Remove-Variable header,created
 A limit below consumed usage returns 409 BUDGET_LIMIT_BELOW_USAGE and applies neither field. Changing limits or reactivating with isActive true preserves usage. Revocation blocks subsequent authentication and preserves history. It cannot cancel previously admitted work. Virtual authentication returns 401 INVALID_API_KEY for invalid and inactive keys. It never spends budget. There is no public virtual-key probe or chat endpoint.
 
 The shared admin credential has broad authority and no individual attribution. Replace a lost virtual key by disabling it and issuing another. Store secrets outside names and logs. Use HTTPS for remote access.
+
+## Private Gemini integration
+
+Read Google's [key instructions](https://ai.google.dev/gemini-api/docs/api-key). In [AI Studio](https://aistudio.google.com/apikey), select or import an eligible project, create a key and set GEMINI_API_KEY privately in the ignored .env file. Remove any placeholder. Existing process variables take precedence. Confirm [region](https://ai.google.dev/gemini-api/docs/available-regions), [billing tier](https://ai.google.dev/gemini-api/docs/billing) and [project quotas](https://ai.google.dev/gemini-api/docs/rate-limits) before use. Google lists free-tier text generation for this model. The project's actual access and charges require verification. Do not enable paid billing without authorization.
+
+After confirming free access or explicitly approving charges, run `npm run smoke:gemini` once. This CLI sends a fixed greeting request capped at 64 output tokens. It prints a short answer preview and normalized metrics to the private terminal. Avoid redirecting it to application logs. No automatic retry. The automated suite mocks fetch and needs no Google credential.
+
+The adapter sends the supplied conversation, including system instructions, to Google. Avoid sensitive content. Review the applicable provider terms before use. The adapter neither logs nor persists messages or responses. No Gemini routes are mounted.
+
+### Internal contract
+
+Pass a strict object to generateGemini with messages and optional maxOutputTokens (default 256, maximum 1024). Supply 1–16 messages, each with role and nonblank text content up to 4000 UTF-16 code units. An optional first system message maps to systemInstruction. Remaining turns alternate user and assistant, beginning and ending with user. Assistant maps to model. Future HTTP requests must also respect 32 KiB. No tools, media, streaming or arbitrary settings.
+
+Example fixture only, independent of any live result
+
+```json
+{
+  "provider": "gemini",
+  "configuredModel": "gemini-3.1-flash-lite",
+  "actualModel": "gemini-3.1-flash-lite",
+  "upstreamStatus": 200,
+  "text": "Example answer",
+  "finishReason": "stop",
+  "usage": {
+    "inputTokens": 1000,
+    "outputTokens": 100,
+    "thinkingTokens": 50,
+    "cachedInputTokens": 200,
+    "totalTokens": 1150
+  },
+  "estimatedCost": "0.0004300000",
+  "currency": "USD",
+  "latencyMs": 500
+}
+```
+
+### Google references checked 19 December 2026
+
+The [stable model](https://ai.google.dev/gemini-api/docs/models/gemini-3.1-flash-lite) uses [generateContent](https://aistudio.google.com/api-reference/generate-content/generate-content) with x-goog-api-key on the fixed Google origin. See the [response reference](https://ai.google.dev/api/generate-content) for finish and usage fields. STOP maps to stop, MAX_TOKENS with visible text maps to length. Thought parts are omitted. Safety blocks, empty output and unexpected finish reasons never return partial answers.
+
+| usageMetadata field | Normalized field | Treatment |
+| --- | --- | --- |
+| promptTokenCount | inputTokens | Includes cache hits |
+| cachedContentTokenCount | cachedInputTokens | Subtract from regular input before applying cached rate |
+| candidatesTokenCount | outputTokens | Generated candidates, independent of displayed text length |
+| thoughtsTokenCount | thinkingTokens | Add once to billable output |
+| totalTokenCount | totalTokens | Cross-check only, never an extra charge |
+
+[Standard text pricing](https://aistudio.google.com/docs/pricing#gemini-3.1-flash-lite) in USD per million tokens is 0.25 regular input, 0.025 cached input and 1.50 output including thoughts. No context-length tiers for this selected standard text rate. The fixture costs (800 × 0.25 + 200 × 0.025 + 150 × 1.50) / 1000000 = 0.0004300000 USD. Integer nanodollars are exact for these rates. A trailing zero gives ten decimal places without rounding.
+
+Missing fields remain null. For estimates only, omitted cache hits follow the [Google cache example](https://ai.google.dev/gemini-api/docs/caching) and use the regular rate. Missing thinking counts require a total equal to input plus candidates to infer no extra output. Missing essential counts, inconsistent totals, tool usage and absent or unpriced modelVersion give null cost. No explicit cache storage, batch pricing, discounts, invoice reconciliation or free-tier adjustments. A positive list-price estimate can coexist with zero actual charges.
+
+### Failure behavior
+
+One abort signal combines caller cancellation with the shortest applicable timeout, including an optional absolute deadlineAt in Unix milliseconds. Aborting locally cannot guarantee remote cancellation or prevent billing. See [troubleshooting](https://ai.google.dev/gemini-api/docs/troubleshooting) and [Google error structure](https://google.aip.dev/193).
+
+| Outcome | Code suffix after PROVIDER_ | Future fallback candidate |
+| --- | --- | --- |
+| Network failure or per-call timeout | NETWORK_ERROR, TIMEOUT | Yes, if time remains |
+| 429 or 500/502/503/504 | RATE_LIMITED, UNAVAILABLE | Yes, if time remains |
+| Invalid key details, 401/403 or 404 | AUTH_ERROR, MODEL_UNAVAILABLE | No |
+| Bad request, missing configuration or billing precondition | INVALID_REQUEST, CONFIG_ERROR | No |
+| Refusal, unexpected body or other HTTP status | SAFETY_BLOCKED, INVALID_RESPONSE, HTTP_ERROR | No |
+| Caller abort or overall timeout | CANCELLED, DEADLINE_EXCEEDED | No |
+
+ProviderError carries sanitized status, timing, usage and cost where known. Never forward exception objects to clients. Fallback eligibility is metadata only. This phase has no fallback implementation.

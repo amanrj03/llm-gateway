@@ -2,7 +2,7 @@
 
 19 December 2026 · The developer reviewed the AI-assisted design and approved D1–D4. D5 has conditional approval. The developer retained Node 22 after compatibility review and requested configurable provider and total timeouts.
 
-Phase 2 includes the Express foundation, migrated schema, authenticated administrative routes and virtual authentication middleware. The chat lifecycle below is a design target. Admission, inference, accounting and fallback are pending.
+Phase 3 adds a private, mock-tested Gemini adapter to the Express foundation, migrated schema, administrative routes and virtual authentication middleware. Live inference remains unverified. The chat lifecycle below is a design target. Admission, durable accounting and fallback are pending.
 
 ## Proposed scope
 
@@ -123,7 +123,7 @@ Authentication attaches only the key ID. Charging here would spend budget before
 
 ### Provider evidence checked 19 December 2026
 
-Documentation review only. Recheck identifiers, account access, schemas, pricing and data terms before integration. Keep model IDs configurable and restrict pricing to recognized models.
+Gemini documentation and mocked adapter behavior checked. Live account access, billing and real metadata remain unverified. Groq is still a design candidate. Keep model IDs configurable and restrict pricing to recognized models.
 
 | Candidate | Text API mapping | Standard USD per million input / output tokens |
 | --- | --- | --- |
@@ -131,6 +131,16 @@ Documentation review only. Recheck identifiers, account access, schemas, pricing
 | Groq `openai/gpt-oss-20b` | [Chat completions](https://console.groq.com/docs/api-reference) accepts messages. Read choices message content, model and usage prompt_tokens and completion_tokens. Exclude reasoning from returned text. | [0.17 / 0.36](https://console.groq.com/docs/models). Listed for production. |
 
 For ordinary uncached text, divide the sum of input tokens times input rate and billable output tokens times output rate by one million. Count Gemini candidate and separately reported thinking tokens once. Verify field semantics and cached-token handling with fixtures before assigning costs. Preserve known counts and leave cost null for unresolved categories, unknown model mapping or incomplete usage. Never infer counts from string length.
+
+### Phase 3 implementation choices
+
+Retain stable Gemini 3.1 Flash-Lite for its low standard text price, documented free-tier option and simple non-streaming REST call. [3.5 Flash-Lite](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite) is another stable option. Avoid a model change until access, cost and latency are measured. Latency and reasoning overhead are unverified on this account. Keep model defaults for reasoning and filter thought parts. Revisit the model before its documented retirement.
+
+Native fetch keeps retries, headers, redirect policy and cancellation explicit. An SDK would reduce manual response handling but introduce another dependency and retry behavior to audit. The adapter owns Gemini translation. Its strict chat schema and normalized error metadata can be reused by a future router. Buffering allows refusal and usage checks before delivery. Timeout covers the body. No raw upstream exceptions or response objects leave the adapter.
+
+Use reported counts because text length cannot reveal cache usage or reasoning. The [mapping and estimate policy](README.md#google-references-checked-19-december-2026) separate candidate output, thoughts and cached subsets. List pricing excludes account-specific billing adjustments. Keep the existing schema for now. The adapter returns the breakdown, and the existing attempt columns can hold prompt counts, candidate counts and the computed estimate. Without additional columns, historical reasoning and cache splits cannot be reconstructed. Revisit only if Phase 5 requires independent repricing and seek migration approval first.
+
+The CLI is the only live integration entry point. Public inference stays disabled until authentication, validation, atomic admission with pending request creation, durable attempt accounting and controlled delivery are implemented together. Phase 4 reservation alone does not authorize exposing a route.
 
 ## Before submission
 

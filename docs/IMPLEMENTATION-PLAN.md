@@ -1,10 +1,12 @@
 # RentOk gateway implementation plan
 
-Phase 2 · 19 December 2026 · Key management and authentication locally verified. Phase 3 awaits approval.
+Phase 3 · 19 December 2026 · Private Gemini adapter implemented. Mock verification passed. Live account verification and Phase 4 approval pending.
 
 The developer approved D1–D4 and conditionally approved D5 after AI-assisted review. See [decisions](../DECISIONS.md). GET /health, the schema, POST and GET /admin/keys and PATCH /admin/keys/:id exist. Virtual authentication is tested in isolation. Remaining contracts are targets.
 
-Phase 2 retained all ten foundation tests and added fourteen tests. All 24 passed, including a real row-lock conflict on a limit edit. Personal security review remains open. Phase 3 must verify Gemini through private adapter tests or an internal smoke script only. No operational chat route until Phase 4 admission and rollback tests pass. Update Node to a patched 22 LTS runtime and retest before deployment.
+Phase 3 retained all 24 tests and added 25 deterministic provider and pricing cases. All 49 passed. The private CLI is ready. Confirm the project's free tier or approve one potentially billed call before running it. Compare returned metadata and latency with the fixtures. Personal security review remains open. The full local database stop/restart cycle remains untested.
+
+Phase 4 must implement atomic admission and rollback tests. Keep HTTP inference disabled through that milestone until durable pending requests and provider attempt accounting, authentication, validation and controlled delivery all work. Before deployment add a configurable practical maximum to requestLimit creation and updates, update Node to a patched 22 LTS release and retest.
 
 ## Assignment boundary
 
@@ -40,7 +42,7 @@ One Node.js LTS process, JavaScript ES modules only. Express routes delegate to 
 | GET /admin/usage/:keyId | Lifetime admitted, successful, failed and pending counts, known input/output totals, known estimated USD as a decimal string, unknown-cost attempts, incomplete requests and remaining units. Sum attempts separately to avoid counting fallback twice as admission. |
 | POST /v1/chat/completions | Virtual bearer. Accept only messages with user/assistant roles and text. Return 200 with requestId, provider, model, text and nullable usage for the serving attempt. |
 
-Example input `{"messages":[{"role":"user","content":"Explain REST."}]}`. Start with 32 KiB JSON, 1–16 alternating turns starting and ending with user, 4,000 characters per message, 1,024 generated tokens per attempt. No caller-selected destinations, tools or model overrides. Every response carries a request ID. Errors include a stable code and safe message. Use 400 for invalid input, 413 for oversized bodies, 401 for invalid or disabled credentials, 404 for missing admin resources, 429 for exhaustion, 422 for explicit refusals, 503 for unavailable dependencies and 500 for unexpected failures.
+Example input `{"messages":[{"role":"user","content":"Explain REST."}]}`. Start with 32 KiB JSON, 1–16 messages including an optional leading system instruction and alternating turns starting and ending with user, 4,000 characters per message, 256 output tokens by default and 1,024 maximum. No caller-selected destinations, tools or model overrides. Every response carries a request ID. Errors include a stable code and safe message. Use 400 for invalid input, 413 for oversized bodies, 401 for invalid or disabled credentials, 404 for missing admin resources, 429 for exhaustion, 422 for explicit refusals, 503 for unavailable dependencies and 500 for unexpected failures.
 
 ### Relational model for review
 
