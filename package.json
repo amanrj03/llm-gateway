@@ -7,6 +7,7 @@
     "node": "^22.12.0 || ^24.0.0"
   },
   "scripts": {
+    "smoke:gemini": "node --env-file-if-exists=.env scripts/smoke-gemini.js",
     "db:local:start": "node scripts/local-db.js start",
     "db:local:stop": "node scripts/local-db.js stop",
     "db:local:status": "node scripts/local-db.js status",

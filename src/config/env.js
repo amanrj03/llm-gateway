@@ -1,13 +1,22 @@
 import { z } from 'zod';
 
 const milliseconds = z.coerce.number().int().positive().max(120000);
+const timeouts = {
+  PROVIDER_TIMEOUT_MS: milliseconds.default(8000),
+  REQUEST_DEADLINE_MS: milliseconds.default(20000),
+};
+export const geminiConfig = z.object({
+  // Provider credentials are opaque. Accept visible ASCII, never whitespace or control bytes.
+  GEMINI_API_KEY: z.string().regex(/^[!-~]{16,1024}$/).refine(key => key !== 'REPLACE_WITH_GEMINI_KEY'),
+  GEMINI_MODEL: z.string().regex(/^gemini-[a-z0-9][a-z0-9.-]{0,93}$/).default('gemini-3.1-flash-lite'),
+  ...timeouts,
+});
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error', 'fatal']).default('info'),
-  PROVIDER_TIMEOUT_MS: milliseconds.default(8000),
-  REQUEST_DEADLINE_MS: milliseconds.default(20000),
+  ...timeouts,
 });
 
 export function parseEnv(input) {
