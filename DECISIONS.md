@@ -2,11 +2,11 @@
 
 19 December 2026 · The developer reviewed the AI-assisted design and approved D1–D4. D5 has conditional approval. The developer retained Node 22 after compatibility review and requested configurable provider and total timeouts.
 
-Phase 3 adds a private, mock-tested Gemini adapter to the Express foundation, migrated schema, administrative routes and virtual authentication middleware. Live inference remains unverified. The chat lifecycle below is a design target. Admission, durable accounting and fallback are pending.
+Phase 3 adds a private Gemini adapter verified with mocks and one live request. The chat lifecycle below is a design target. Admission, durable accounting and fallback are pending.
 
 ## Proposed scope
 
-One Express service would authenticate callers and forward bounded chat requests to a real model. PostgreSQL would enforce each key's request allowance and retain usage for every provider attempt. An administrator could inspect estimated spend and incomplete records without viewing conversations. Public deployment and all behavior below remain unverified.
+One Express service would authenticate callers and forward bounded chat requests to a real model. PostgreSQL would enforce each key's request allowance and retain usage for every provider attempt. An administrator could inspect estimated spend and incomplete records without viewing conversations. Public deployment and the end-to-end gateway flow remain unverified.
 
 ```mermaid
 flowchart TD
@@ -123,7 +123,7 @@ Authentication attaches only the key ID. Charging here would spend budget before
 
 ### Provider evidence checked 19 December 2026
 
-Gemini documentation and mocked adapter behavior checked. Live account access, billing and real metadata remain unverified. Groq is still a design candidate. Keep model IDs configurable and restrict pricing to recognized models.
+One authorized private request on 19 December 2026 confirmed authentication and access to `gemini-3.1-flash-lite`. The returned model matched configuration. The greeting finished with `stop` in 1,264 ms under a 64-token cap. Google reported 8 input, 2 candidate output and 10 total tokens. Thinking and cache counts remained null. The total reconciled without additional reasoning tokens and the estimate used regular input pricing. (8 × 0.25 + 2 × 1.50) / 1,000,000 = USD 0.0000050000. The developer confirmed free-tier status. Actual billing was not measured. Groq remains unverified.
 
 | Candidate | Text API mapping | Standard USD per million input / output tokens |
 | --- | --- | --- |
@@ -134,7 +134,7 @@ For ordinary uncached text, divide the sum of input tokens times input rate and 
 
 ### Phase 3 implementation choices
 
-Retain stable Gemini 3.1 Flash-Lite for its low standard text price, documented free-tier option and simple non-streaming REST call. [3.5 Flash-Lite](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite) is another stable option. Avoid a model change until access, cost and latency are measured. Latency and reasoning overhead are unverified on this account. Keep model defaults for reasoning and filter thought parts. Revisit the model before its documented retirement.
+Retain stable Gemini 3.1 Flash-Lite for its low standard text price, confirmed access and simple non-streaming REST call. [3.5 Flash-Lite](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite) is another stable option. One short greeting provides insufficient evidence to tune the eight-second timeout or predict reasoning overhead. Keep model defaults for reasoning and filter thought parts. Revisit the model before its documented retirement.
 
 Native fetch keeps retries, headers, redirect policy and cancellation explicit. An SDK would reduce manual response handling but introduce another dependency and retry behavior to audit. The adapter owns Gemini translation. Its strict chat schema and normalized error metadata can be reused by a future router. Buffering allows refusal and usage checks before delivery. Timeout covers the body. No raw upstream exceptions or response objects leave the adapter.
 
