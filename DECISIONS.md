@@ -2,20 +2,18 @@
 
 19 December 2026 · The developer reviewed the AI-assisted design and approved D1–D4. D5 has conditional approval. The developer retained Node 22 after compatibility review and requested configurable provider and total timeouts.
 
-Phase 4 adds atomic admission and durable pending requests. Phase 3 verified the private Gemini adapter with mocks and one live request. The complete lifecycle below is a design target. Provider-attempt persistence, response delivery and fallback are pending.
+Phase 5 connects protected chat to Gemini with durable accounting. The only live provider verification remains the separate Phase 3 adapter call. The gateway was tested with real PostgreSQL and mocked provider HTTP.
 
-## Proposed scope
+## Current scope
 
-One Express service would authenticate callers and forward bounded chat requests to a real model. PostgreSQL would enforce each key's request allowance and retain usage for every provider attempt. An administrator could inspect estimated spend and incomplete records without viewing conversations. Public deployment and the end-to-end gateway flow remain unverified.
+One Express service authenticates callers and forwards bounded chat requests to Gemini. PostgreSQL enforces each key’s request allowance and retains usage for every attempt. Administrators can inspect spend and incomplete records without seeing conversations. Live gateway verification, fallback and public deployment remain pending.
 
 ```mermaid
 flowchart TD
   C[Client] --> A[Request ID, virtual key, input checks]
   A --> B[PostgreSQL transaction, reserve and create pending request]
   B --> P[Record attempt and call Gemini]
-  P -->|Eligible failure and time left| F[Record failure and start Groq attempt]
-  P -->|Success or terminal failure| U[Persist attempt and request outcome]
-  F --> U
+  P --> U[Commit attempt and request outcome together]
   U --> R[Normalized response or safe error]
   M[Admin bearer] --> K[Key management and spend query]
   K --> D[(PostgreSQL)]
@@ -146,9 +144,17 @@ Retain stable Gemini 3.1 Flash-Lite for its low standard text price, confirmed a
 
 Native fetch keeps retries, headers, redirect policy and cancellation explicit. An SDK would reduce manual response handling but introduce another dependency and retry behavior to audit. The adapter owns Gemini translation. Its strict chat schema and normalized error metadata can be reused by a future router. Buffering allows refusal and usage checks before delivery. Timeout covers the body. No raw upstream exceptions or response objects leave the adapter.
 
-Use reported counts because text length cannot reveal cache usage or reasoning. The [mapping and estimate policy](README.md#google-references-checked-19-december-2026) separate candidate output, thoughts and cached subsets. List pricing excludes account-specific billing adjustments. Keep the existing schema for now. The adapter returns the breakdown, and the existing attempt columns can hold prompt counts, candidate counts and the computed estimate. Without additional columns, historical reasoning and cache splits cannot be reconstructed. Revisit only if Phase 5 requires independent repricing and seek migration approval first.
+Use reported counts because text length cannot reveal cache usage or reasoning. The [mapping and estimate policy](README.md#google-references-checked-19-december-2026) separate candidate output, thoughts and cached subsets. List pricing excludes account-specific billing adjustments.
 
-The CLI is the only live integration entry point. Public inference stays disabled until authentication, validation, atomic admission with pending request creation, durable attempt accounting and controlled delivery are implemented together. Phase 4 reservation alone does not authorize exposing a route.
+### Phase 5 accounting implementation
+
+The server supplies Gemini configuration explicitly to mount protected chat. App instances without that integration retain the admin-only surface. Missing provider configuration fails before admission. Persisting a separate pending attempt before network I/O adds a write but makes interrupted execution visible. A crash in this gap leaves intent without proof of delivery. External calls run outside transactions to avoid holding a connection or lock during inference.
+
+Pending creation failure prevents dispatch. Best-effort failure marking requires a pending request with no attempts, guarding against ambiguous writes. A final transaction changes only pending rows and commits both terminal statuses together before sending any text. On accounting failure return 503 and never retry inference. This can withhold an already generated answer, but avoids reporting unaccounted success. Disconnects still permit finalization. Process termination can leave unresolved work. Omitting prompts and generated text limits sensitive data retention without reducing spend visibility.
+
+Approved nullable thinking, cached and total counts preserve provider detail without imposing one universal sum. Existing configuredModel and actualModel already distinguish intended and reported identity. When an estimate is computed, store its decimal rates, currency, tier, assumptions, source and verification date in JSONB. This duplicates a small amount of metadata but avoids a separate pricing catalog and keeps historical amounts independent of later prices. A failed attempt can still have known usage or cost. Unknown values remain null.
+
+The administrative read uses a short Repeatable Read snapshot because separate queries could otherwise disagree during finalization. Request and attempt groups are counted independently. SQL aggregates persisted USD costs and token subsets across all outcomes. Bounded history uses a key-scoped cursor, the key/time index and the request/attempt primary key. Prisma loads related attempts in a batch. Lifetime totals still scan the key's history. Add a wider pagination index or rollups only if measurements justify them.
 
 ## Before submission
 

@@ -1,6 +1,6 @@
 # RentOk minimal LLM gateway
 
-Phase 4 provides PostgreSQL readiness, authenticated virtual key management, a private Gemini adapter and atomic admission with durable pending requests. Public chat, provider-attempt accounting, fallback and deployment are pending. Only an isolated test application connects virtual authentication to admission and a provider spy.
+Phase 5 provides a protected Gemini chat endpoint, PostgreSQL admission and accounting, and administrative key and usage APIs. Integration tests exercise the actual handlers with mocked provider HTTP and real local PostgreSQL. Live gateway verification, fallback and public deployment are pending.
 
 ## Request budgets
 
@@ -8,7 +8,7 @@ The internal [admission service](src/modules/budget/budget.service.js) accepts a
 
 Invalid credentials or bodies, inactive keys, exhausted keys and rolled-back transactions consume nothing. Client retries have fresh IDs and can spend additional units. A crash after commit leaves a consumed unit and visible pending record. Never replay an uncertain commit automatically.
 
-The test pipeline returns 401 INVALID_API_KEY for missing or disabled credentials, 400 INVALID_REQUEST for invalid chat data, 429 BUDGET_EXHAUSTED without Retry-After, 503 DATABASE_UNAVAILABLE for connectivity failures and 500 INTERNAL_ERROR for unexpected failures. Rejections never dispatch. No public chat endpoint exists.
+Chat returns 401 INVALID_API_KEY for missing or disabled credentials, 400 INVALID_REQUEST for invalid chat data, 413 for oversized bodies, 429 BUDGET_EXHAUSTED without Retry-After, 503 DATABASE_UNAVAILABLE for connectivity failures and 500 INTERNAL_ERROR for unexpected failures. Rejections never dispatch.
 
 Run `npm test -- tests/budget.test.js` with the migrated local rentok_test database. Tests use two connection pools, observe real PostgreSQL lock waits, and clean up only keys created by that suite and their logical records. They never contact a provider.
 
@@ -77,7 +77,7 @@ See [design review](DECISIONS.md), [plan](docs/IMPLEMENTATION-PLAN.md) and [AI l
 
 ## Admin API
 
-All three routes require Authorization with a Bearer admin credential. Missing, malformed or invalid credentials return 401 INVALID_ADMIN_CREDENTIAL. Authentication runs before JSON parsing. Send JSON up to 32 KiB. Invalid bodies, fields, identifiers and pagination return 400 INVALID_REQUEST. Oversized bodies return 413. Database unavailability returns 503. Responses include requestId and use Cache-Control no-store.
+All admin routes require Authorization with a Bearer admin credential. Missing, malformed or invalid credentials return 401 INVALID_ADMIN_CREDENTIAL. Authentication runs before JSON parsing. Send JSON up to 32 KiB. Invalid bodies, fields, identifiers and pagination return 400 INVALID_REQUEST. Oversized bodies return 413. Database unavailability returns 503. Responses include requestId and use Cache-Control no-store.
 
 | Route | Behavior |
 | --- | --- |
@@ -101,21 +101,74 @@ $updated.data
 Remove-Variable header,created
 ```
 
-A limit below consumed usage returns 409 BUDGET_LIMIT_BELOW_USAGE and applies neither field. Changing limits or reactivating with isActive true preserves usage. Revocation blocks subsequent authentication and preserves history. It cannot cancel previously admitted work. Virtual authentication returns 401 INVALID_API_KEY for invalid and inactive keys. It never spends budget. There is no public virtual-key probe or chat endpoint.
+A limit below consumed usage returns 409 BUDGET_LIMIT_BELOW_USAGE and applies neither field. Changing limits or reactivating with isActive true preserves usage. Revocation blocks subsequent authentication and preserves history. It cannot cancel previously admitted work. Virtual authentication returns 401 INVALID_API_KEY for invalid and inactive keys. Only committed admission consumes budget.
 
 The shared admin credential has broad authority and no individual attribution. Replace a lost virtual key by disabling it and issuing another. Store secrets outside names and logs. Use HTTPS for remote access.
 
-## Private Gemini integration
+## Protected chat and accounting
+
+Run `npm test -- tests/gateway.test.js` after both migrations for local deterministic verification. The following PowerShell example sends a **real** Google request if executed. Use only with authorization, an active key and a running local server. Supply the virtual secret privately in the shell environment.
+
+```powershell
+$auth = "Authorization: Bearer $env:VIRTUAL_API_KEY"
+$payload = 'data = "{\"messages\":[{\"role\":\"user\",\"content\":\"Say Hello.\"}],\"maxOutputTokens\":64}"'
+@("header = ""$auth""", $payload) | curl.exe -fsS -K - -H "Content-Type: application/json" http://127.0.0.1:3000/v1/chat/completions
+Remove-Variable auth
+```
+
+POST /v1/chat/completions uses a custom non-streaming contract. Example response with illustrative values
+
+```json
+{
+  "requestId": "f419cbbb-c432-49dc-bf5a-691db9170887",
+  "data": {
+    "provider": "gemini", "model": "gemini-3.1-flash-lite",
+    "text": "Hello.", "finishReason": "stop",
+    "usage": {"inputTokens":8,"outputTokens":2,"thinkingTokens":null,"cachedInputTokens":null,"totalTokens":10},
+    "estimatedCost":"0.0000050000","currency":"USD","latencyMs":500
+  }
+}
+```
+
+The server generates the request ID, authenticates the virtual key, validates the body and checks provider configuration before admission. The conditional increment and pending request commit together. A separate pending attempt must commit before Gemini dispatch. No transaction spans network I/O. A short transaction finalizes both records before returning text. The response model is the reported model, possibly null. Response latency measures the provider call. History measures logical elapsed time from Express entry to finalization using createdAt and completedAt, excluding final commit and network delivery.
+
+The 20-second execution deadline starts at Express ingress before authentication. The adapter gets the earlier of that deadline and its 8-second timeout. It skips expired execution. Caller disconnect aborts in-flight fetch where possible. Accounting can finish after the deadline or disconnect. This is not a hard limit on upload or database cleanup. Cancellation and timeouts can still incur charges.
+
+| Failure | HTTP behavior |
+| --- | --- |
+| Provider timeout or expired deadline | 504 PROVIDER_TIMEOUT or PROVIDER_DEADLINE_EXCEEDED |
+| Upstream quota | 503 PROVIDER_RATE_LIMITED |
+| Provider authentication, missing configuration or unavailable model | 503 PROVIDER_CONFIG_ERROR |
+| Network, other upstream failure | 503 PROVIDER_UNAVAILABLE |
+| Blocked response | 422 PROVIDER_SAFETY_BLOCKED |
+| Malformed provider response | 502 PROVIDER_INVALID_RESPONSE |
+| Attempt creation or finalization failed | 503 ACCOUNTING_UNAVAILABLE |
+
+Failure to persist intent prevents dispatch. The gateway tries to mark the request failed if no attempt exists. A failed finalization transaction withholds generated text and leaves pending records on rollback. A lost commit acknowledgement can mean the write actually succeeded. A pending attempt proves intent only. Never infer dispatch, zero cost or eligibility for automatic replay from it. No automatic refunds, reconciliation worker or fallback.
+
+### GET /admin/usage/:keyId
+
+Use the administrative bearer header and key ID from the admin example. In PowerShell, before clearing those variables, run
+
+```powershell
+$header | curl.exe -fsS -H '@-' "http://127.0.0.1:3000/admin/usage/$($id)?limit=10"
+```
+
+The data envelope contains safe key metadata and remaining allowance, logicalRequests and providerAttempts counts by status, knownTokens, knownEstimatedCost, currency, unknownCostAttempts, incompleteUsageAttempts, history and nextCursor. Token subtotals are integer strings or null when entirely unknown. Missing any of the five counts marks usage incomplete even when an estimate is possible. Known USD cost sums persisted estimates across all outcomes. Zero subtotal plus unknown attempts does not imply zero spend. Individual null costs remain distinct from known zero. Actual billing is separate.
+
+History is newest first with descending request UUID as tie breaker. Use limit (1–50, default 20) and after (previous nextCursor). Each page includes lifetime totals from the same database snapshot and at most two attempts per request. A later page may see newer committed data. Missing keys return 404. Invalid or foreign cursors return 400.
+
+## Gemini integration
 
 Read Google's [key instructions](https://ai.google.dev/gemini-api/docs/api-key). In [AI Studio](https://aistudio.google.com/apikey), select or import an eligible project, create a key and set GEMINI_API_KEY privately in the ignored .env file. Remove any placeholder. Existing process variables take precedence. Confirm [region](https://ai.google.dev/gemini-api/docs/available-regions), [billing tier](https://ai.google.dev/gemini-api/docs/billing) and [project quotas](https://ai.google.dev/gemini-api/docs/rate-limits) before use. Google lists free-tier text generation for this model. The project's actual access and charges require verification. Do not enable paid billing without authorization.
 
 After confirming free access or explicitly approving charges, run `npm run smoke:gemini` once. This CLI sends a fixed greeting request capped at 64 output tokens. It prints a short answer preview and normalized metrics to the private terminal. Avoid redirecting it to application logs. No automatic retry. The automated suite mocks fetch and needs no Google credential.
 
-The adapter sends the supplied conversation, including system instructions, to Google. Avoid sensitive content. Review the applicable provider terms before use. The adapter neither logs nor persists messages or responses. No Gemini routes are mounted.
+The adapter sends the supplied conversation, including system instructions, to Google. Avoid sensitive content. Review the applicable provider terms before use. The adapter neither logs nor persists messages or responses. The only inference route is protected chat.
 
 ### Internal contract
 
-Pass a strict object to generateGemini with messages and optional maxOutputTokens (default 256, maximum 1024). Supply 1–16 messages, each with role and nonblank text content up to 4000 UTF-16 code units. An optional first system message maps to systemInstruction. Remaining turns alternate user and assistant, beginning and ending with user. Assistant maps to model. Future HTTP requests must also respect 32 KiB. No tools, media, streaming or arbitrary settings.
+Pass a strict object with messages and optional maxOutputTokens (default 256, maximum 1024). Supply 1–16 messages, each with role and nonblank text content up to 4000 UTF-16 code units. An optional first system message maps to systemInstruction. Remaining turns alternate user and assistant, beginning and ending with user. Assistant maps to model. HTTP requests must also respect 32 KiB. No tools, media, streaming or arbitrary settings.
 
 Example fixture only, independent of any live result
 

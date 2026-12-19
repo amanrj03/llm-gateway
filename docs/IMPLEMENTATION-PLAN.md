@@ -1,12 +1,16 @@
 # RentOk gateway implementation plan
 
-Phase 4 · 19 December 2026 · Atomic admission verified. Awaiting explicit Phase 5 approval.
+Phase 5 · 19 December 2026 · Protected primary-provider pipeline implemented. Live gateway verification and Phase 6 approval pending.
 
-The developer approved D1–D4 and conditionally approved D5 after AI-assisted review. See [decisions](../DECISIONS.md). GET /health, the schema, POST and GET /admin/keys and PATCH /admin/keys/:id exist. Virtual authentication is tested in isolation. Remaining contracts are targets.
+All 82 deterministic tests passed, including 18 new gateway tests with mocked fetch. Both local databases have the two migrations applied. A ten-call HTTP race with one unit produced one success and nine budget rejections.
+
+The developer approved D1–D4 and conditionally approved D5 after AI-assisted review. See [decisions](../DECISIONS.md). All six planned routes are mounted by the server. Tests use mocked Gemini HTTP and real PostgreSQL. No Groq execution or public deployment yet.
 
 Phase 3 retained all 24 tests and added 25 deterministic provider and pricing cases. All 49 passed. After developer confirmation of free-tier status, one private 64-token-capped call authenticated successfully with the configured and reported model gemini-3.1-flash-lite. The greeting completed normally (stop) in 1,264 ms. Usage was 8 input, 2 output and 10 total tokens. Thinking and cached counts were unreported. The USD 0.0000050000 list-price estimate reconciled. No retries. Personal security review remains open. The full local database stop/restart cycle remains untested.
 
-Phase 4 implemented conditional PostgreSQL admission and pending usage creation in one transaction. The 15 budget tests passed three consecutive focused runs and all 64 tests passed together. Public inference stays disabled until durable attempt accounting, authentication, validation, admission and controlled delivery work together. Before deployment add a configurable practical maximum to requestLimit creation and updates, update Node to a patched 22 LTS release and retest.
+Phase 4 implemented atomic admission. Phase 5 added nullable usage details and pricing snapshots on both isolated databases, committed intent before dispatch, atomic terminal updates, protected chat and authenticated history. A synthetic second attempt verifies aggregation only. Live testing requires explicit approval for one small call with a temporary one-unit key, response and usage checks and revocation in a finally block.
+
+Before deployment add a configurable practical maximum to requestLimit creation and updates, update Node to a patched 22 LTS release and retest. A large quota permits an immediate burst that can exhaust provider capacity and database connections. Review a host rate limit plus small per-key and process-wide in-flight limits before admission. Local limits multiply across replicas. No distributed limiter or queue has been added.
 
 ## Assignment boundary
 
@@ -50,7 +54,7 @@ Example input `{"messages":[{"role":"user","content":"Explain REST."}]}`. Start 
 | --- | --- |
 | ApiKey | UUID id, name, unique keyHash, display keyPrefix, requestLimit, usedRequests default 0, isActive, createdAt, updatedAt. Check 0 ≤ usedRequests ≤ requestLimit and requestLimit > 0. |
 | UsageLog | UUID requestId as primary key, apiKeyId FK, status pending/succeeded/failed, createdAt and nullable completedAt. Index (apiKeyId, createdAt). Derive elapsed time from timestamps. |
-| ProviderAttempt | Composite primary key (requestId FK, attemptNumber 1 or 2), provider, configuredModel, nullable actualModel, status pending/succeeded/failed, createdAt, nullable latencyMs, errorCode, inputTokens, outputTokens and estimatedCost numeric(20,10), currency USD. Check nonnegative known values. |
+| ProviderAttempt | Composite primary key (requestId FK, attemptNumber 1 or 2), provider, configuredModel, nullable actualModel, status pending/succeeded/failed, createdAt, nullable latencyMs, errorCode, inputTokens, outputTokens, thinkingTokens, cachedInputTokens, totalTokens, pricingSnapshot JSONB and estimatedCost numeric(20,10), currency USD. Check nonnegative known values. |
 
 Use timezone-aware timestamps, constrained statuses and restricted deletion. Total spend is the sum of known attempt estimates across all outcomes. Unknown amounts must remain visible even when the known subtotal is zero.
 
@@ -78,4 +82,4 @@ Total 13 hours. If time slips, reconsider fallback complexity with developer app
 
 Git initialized locally. Node 22.17.1 retained and pinned dependencies verified with strict engine checks. Consider a patched Node 22 before launch. Both isolated PostgreSQL 18 databases migrated. Ten foundation tests passed. HTTP smoke checks covered readiness, database outage, missing configuration and shutdown. Docker verification remains deferred. Groq access, provider quotas, actual billing, hosting, deployment permissions and repository destination remain open.
 
-Phase 4 verified rollback by forcing a duplicate pending request UUID. No schema change or live provider call. In Phase 5 evaluate nullable thinkingTokens, cachedInputTokens, totalTokens and a compact pricingSnapshot for per-attempt rates, source date and assumptions before proposing any migration. Preserve historical estimates without silently repricing them. Revalidate provider token semantics and distinguish list price from billing. Keep existing deadlines. Cross-provider disclosure is accepted for eligible failures only.
+Phase 5 preserves historical estimates without repricing them. For Phase 6 revalidate Groq access, documentation and pricing. Only eligible failures may transfer the conversation to another vendor. Commit failed primary and pending fallback together before the second dispatch, keep the logical request open and share one budget unit and deadline.
