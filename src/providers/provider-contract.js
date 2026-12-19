@@ -14,7 +14,7 @@ export const chatRequest = z.strictObject({
   maxOutputTokens: z.number().int().min(1).max(1024).default(256),
 });
 
-/** All counts are nullable. Output excludes separately reported reasoning. */
+/** Counts are nullable. Groq completion counts include reasoning, Gemini candidates exclude it. */
 export function emptyUsage() {
   return {
     inputTokens: null, outputTokens: null, thinkingTokens: null,

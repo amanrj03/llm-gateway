@@ -11,11 +11,13 @@ export function estimateCost(model, usage) {
   if (counts.some(n => n != null && (!Number.isInteger(n) || n < 0 || n > 2147483647))) return null;
   if (input == null || output == null) return null;
 
-  // No tools. Only infer zero unreported reasoning when totals reconcile.
-  if (thoughts == null && total !== input + output) return null;
-  const generated = output + (thoughts ?? 0);
+  // Groq reports reasoning inside completion_tokens. Gemini reports it separately.
+  const included = model.startsWith('openai/');
+  if (included && thoughts > output) return null;
+  if (!included && thoughts == null && total !== input + output) return null;
+  const generated = included ? output : output + (thoughts ?? 0);
   if (total != null && total !== input + generated) return null;
-  // Google's implicit caching examples treat an omitted hit count as no hit.
+  // No reported cache hit means no discount in this list-price estimate.
   const cached = cachedInputTokens ?? 0;
   if (cached > input) return null;
   const nanos = BigInt(input - cached) * rates.input + BigInt(cached) * rates.cached +

@@ -11,6 +11,22 @@ export const geminiConfig = z.object({
   GEMINI_MODEL: z.string().regex(/^gemini-[a-z0-9][a-z0-9.-]{0,93}$/).default('gemini-3.1-flash-lite'),
   ...timeouts,
 });
+export const groqConfig = z.object({
+  GROQ_API_KEY: z.string().regex(/^[!-~]{16,1024}$/).refine(key => key !== 'REPLACE_WITH_GROQ_KEY'),
+  GROQ_MODEL: z.enum(['openai/gpt-oss-20b', 'openai/gpt-oss-120b']).default('openai/gpt-oss-20b'),
+  ...timeouts,
+});
+
+export function parseFallback(input) {
+  const enabled = input.FALLBACK_ENABLED ?? 'false';
+  if (enabled === 'false') return { FALLBACK_ENABLED: 'false' };
+  if (enabled !== 'true') throw new Error('FALLBACK_ENABLED must be true or false');
+  const parsed = groqConfig.safeParse(input);
+  if (!parsed.success) throw new Error('Invalid fallback configuration for ' +
+    parsed.error.issues.map(issue => issue.path[0]).join(', '));
+  return { FALLBACK_ENABLED: 'true', ...parsed.data };
+}
+
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
@@ -45,5 +61,5 @@ export function parseServerEnv(input) {
     .refine(value => new Set(value.slice(4)).size >= 8)
     .safeParse(input.ADMIN_API_KEY);
   if (!admin.success) throw new Error('Invalid configuration for ADMIN_API_KEY');
-  return { ...config, ADMIN_API_KEY: admin.data };
+  return { ...config, ADMIN_API_KEY: admin.data, ...parseFallback(input) };
 }

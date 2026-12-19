@@ -1,4 +1,5 @@
 import { geminiConfig } from '../config/env.js';
+import { postJson } from './provider-http.js';
 import { pricingSnapshot } from '../config/pricing.js';
 import { estimateCost } from '../lib/token-cost.js';
 import { chatRequest, emptyUsage } from './provider-contract.js';
@@ -38,13 +39,15 @@ function accounting(body, meta) {
   if (meta.estimatedCost !== null) meta.pricingSnapshot = pricingSnapshot(meta.actualModel);
 }
 
-function completion(body, fail) {
+function isBlocked(body) {
   const candidates = body?.candidates;
   const denied = ratings => Array.isArray(ratings) && ratings.some(rating => rating?.blocked === true);
-  if (body?.promptFeedback?.blockReason || denied(body?.promptFeedback?.safetyRatings) ||
-      (Array.isArray(candidates) && candidates.some(c => blocked.has(c?.finishReason) || denied(c?.safetyRatings)))) {
-    throw fail('PROVIDER_SAFETY_BLOCKED');
-  }
+  return body?.promptFeedback?.blockReason || denied(body?.promptFeedback?.safetyRatings) ||
+    (Array.isArray(candidates) && candidates.some(c => blocked.has(c?.finishReason) || denied(c?.safetyRatings)));
+}
+
+function completion(body, fail) {
+  const candidates = body?.candidates;
   if (!Array.isArray(candidates) || candidates.length !== 1) throw fail('PROVIDER_INVALID_RESPONSE');
   const candidate = candidates[0];
   const parts = candidate?.content?.parts;
@@ -73,45 +76,18 @@ export async function generateGemini(input, { env = process.env, signal, deadlin
   const fail = code => new ProviderError(code, result());
   const config = geminiConfig.safeParse(env);
   if (!config.success) throw fail('PROVIDER_CONFIG_ERROR');
-  const { GEMINI_MODEL, GEMINI_API_KEY, PROVIDER_TIMEOUT_MS, REQUEST_DEADLINE_MS } = config.data;
+  const { GEMINI_MODEL, GEMINI_API_KEY } = config.data;
   meta.configuredModel = GEMINI_MODEL;
   const request = chatRequest.safeParse(input);
   if (!request.success) throw fail('PROVIDER_INVALID_REQUEST');
-  if (signal?.aborted) throw fail('PROVIDER_CANCELLED');
-  const remaining = Math.min(REQUEST_DEADLINE_MS, deadlineAt === undefined ? Infinity : deadlineAt - Date.now());
-  const timeout = Math.min(PROVIDER_TIMEOUT_MS, remaining);
-  if (!(timeout > 0)) throw fail('PROVIDER_DEADLINE_EXCEEDED');
-
-  const controller = new AbortController();
-  const combined = signal ? AbortSignal.any([controller.signal, signal]) : controller.signal;
-  const timer = setTimeout(() => controller.abort(), timeout);
-  try {
-    const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent';
-    const response = await fetch(url, {
-      method: 'POST', redirect: 'error', signal: combined,
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY },
-      body: JSON.stringify(requestBody(request.data)),
-    });
-    meta.upstreamStatus = response.status;
-    const body = await response.json().catch(error => {
-      if (error instanceof SyntaxError) return null;
-      throw error;
-    });
-    combined.throwIfAborted();
-    if (!response.ok) throw fail(geminiHttpError(response.status, body?.error));
-    accounting(body, meta);
-    const answer = completion(body, fail);
-    return { ...result(), ...answer };
-  } catch (error) {
-    if (error instanceof ProviderError) throw error;
-    if (signal?.aborted) throw fail('PROVIDER_CANCELLED');
-    // A failed error-body read must not turn a known 4xx into a retryable timeout.
-    if (meta.upstreamStatus >= 400) throw fail(geminiHttpError(meta.upstreamStatus));
-    if (controller.signal.aborted) {
-      throw fail(remaining <= PROVIDER_TIMEOUT_MS ? 'PROVIDER_DEADLINE_EXCEEDED' : 'PROVIDER_TIMEOUT');
-    }
-    throw fail('PROVIDER_NETWORK_ERROR');
-  } finally {
-    clearTimeout(timer);
-  }
+  const body = await postJson({
+    url: 'https://generativelanguage.googleapis.com/v1beta/models/' + GEMINI_MODEL + ':generateContent',
+    headers: { 'x-goog-api-key': GEMINI_API_KEY }, payload: requestBody(request.data),
+    signal, deadlineAt, config: config.data, meta, fail, classify: geminiHttpError,
+  });
+  accounting(body, meta);
+  if (isBlocked(body)) throw fail('PROVIDER_SAFETY_BLOCKED');
+  if (meta.upstreamStatus !== 200) throw fail(geminiHttpError(meta.upstreamStatus, body?.error));
+  const answer = completion(body, fail);
+  return { ...result(), ...answer };
 }
