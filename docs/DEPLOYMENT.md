@@ -1,49 +1,49 @@
-# Phase 8 deployment runbook
+# Deployment and Operations
 
-**20 December 2026 · Deployed and verified without inference.** The [gateway](https://rentok-llm-gateway-xioe.onrender.com/health) runs [bcba295](https://github.com/amanrj03/llm-gateway/commit/bcba295e41d9aa153ea1366e71b6f59d238f948d) from master. Manual deploys are enabled. Later documentation commits do not change the deployed runtime. No real production provider call or evaluator key issuance has been authorized.
+## Current production deployment
 
-### Release evidence
+Before the final documentation publication on 20 December 2026, [GitHub master](https://github.com/amanrj03/llm-gateway) pointed to `d4066c8`. Render reported the live Docker release as [bcba295e41d9aa153ea1366e71b6f59d238f948d](https://github.com/amanrj03/llm-gateway/commit/bcba295e41d9aa153ea1366e71b6f59d238f948d). The intervening commit changed documentation only. The HTTPS origin is `https://rentok-llm-gateway-xioe.onrender.com`. Use [GET /health](https://rentok-llm-gateway-xioe.onrender.com/health) for readiness.
 
-* One Singapore Free Docker service. Build logs confirmed lockfile installs, production-only dependencies and Prisma Client 7.10.1 generation. Runtime logs confirmed Linux, non-root, Node v22.24.0, port 10000 and fallback enabled. Render rejected a custom shutdown delay on Free. The default applies. Forced termination timing and individual image layers were not directly inspected.
-* Neon Free PostgreSQL 18 in Singapore, fixed 0.25 CU. The new database had no public tables. TLS 1.3 and certificate validation succeeded. Both migrations applied, schema status was current and migration checksums matched. All application tables were empty before verification. The separate runtime role has SELECT, INSERT and UPDATE on the three application tables. It cannot create schema objects, update migration history or assume the migration owner.
-* From the operator machine, opening the runtime connection after Neon reported idle took 1263 ms. Initial Prisma readiness took 938 ms and warm readiness took 99 ms in an earlier sample. Keep the 2000 ms connection budget pending more observations. These samples do not establish a latency guarantee.
-* Public readiness returned 200. The temporary key moved from one to two units and was revoked. No valid inference body was sent. The final database check found zero consumed requests, usage rows and provider attempts. No configured secret matches were found in the sampled logs.
-* Health probes appeared in logs while compute stayed active. The Neon counters initially reported zero despite activity. Recheck the dashboard after reporting catches up. At 0.25 CU, 400 active hours would use 100 CU-hours. Avoid synthetic keep-alive traffic.
+## Release evidence
 
-## Account and repository checkpoint
+| Check | Observation |
+| --- | --- |
+| Packaging | The local Docker Desktop Linux engine was unavailable. A Windows dependency rehearsal checked installation and imports. Render performed the actual remote Docker build in about 75 seconds, including lockfile installs, production-only dependencies and Prisma Client 7.10.1 generation. |
+| Runtime | Startup metadata showed Linux, Node v22.24.0, non-root execution, port 10000 and fallback enabled. Individual image layers and host-enforced shutdown timing were not inspected. Render rejected a custom Free shutdown delay, so the service retained the default. |
+| Database | Fresh Neon PostgreSQL 18 in Singapore began without public tables. TLS 1.3 and certificate validation passed. Both migrations applied and the initial application tables were empty. Subsequent read-only inspection confirmed two finished migrations with matching file checksums and seven validated checks. |
+| Timing | One operator-side connection after confirmed idle took 1,263 ms. Earlier initial and warm Prisma probes took 938 ms and 99 ms. These observations do not establish a latency distribution. No timeout was changed. |
+| Public release checks | HTTPS readiness returned 200. Security headers, generated IDs, role separation, invalid input, key creation, list, update, cap enforcement, usage and revocation passed. The temporary key was disabled with zero usage. No valid chat was sent during those checks. |
+| Subsequent inspection | A later health probe returned a Render 502. A follow-up returned 200 with `status: ok` and a request ID. The cause of the first response was not established. |
 
-1. Preserve the reviewed master history. The initial push to the empty amanrj03/llm-gateway repository was verified via anonymous Git access at b4209b5. Check the latest remote SHA before deploying. Never force push.
-2. Verify [Render Free](https://render.com/docs/free) availability, remaining workspace hours, bandwidth, build minutes and billing safeguards. Authorize GitHub access only to this repository. Confirm free project capacity and usage in [Neon](https://neon.com/docs/introduction/plans). Stop if a paid plan, payment method or automatic charges would be required.
-3. Confirm the intended production keys have free access and remaining quotas in [Google AI Studio](https://ai.google.dev/gemini-api/docs/rate-limits) and [Groq Console](https://console.groq.com/docs/rate-limits). Google lists [Gemini 3.1 Flash-Lite text input and output](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.1-flash-lite) as free on the free tier. Groq lists 10 RPM, 100 RPD, 8K TPM and 200K TPD for GPT-OSS 20B on Free. Actual account limits govern. Use non-sensitive demo prompts. Provider data handling may differ by tier.
-4. Estimate USD 0/month only within allowances. Render includes 750 free instance hours per workspace per month and sleeps after 15 idle minutes. Wake-up can take about a minute. Bandwidth overages can be billable. Neon Free lists 100 CU-hours and 1 GB per project, with compute sleep after five idle minutes. Repeated health queries can keep compute awake. Check dashboards before and during evaluation. A lifetime request count cannot guarantee a monetary cap.
+**Earlier production activity.** A read-only database check later found one successful logical request and one successful `gemini-3.1-flash-lite` attempt. The attempt recorded 8 input, 2 output and 10 total tokens, missing cache and thinking counts, a pricing snapshot, USD 0.0000050000 estimated and 1,112 ms latency. The matching application log shows server-side HTTP 200. The caller, HTTP status received by the client, generated text and actual invoice were not independently established. The developer did not initiate that request. No production Groq attempt was found. The original one-unit key was revoked with explicit confirmation. Its history was unchanged.
 
-## Dedicated database and release
+**Controlled production check, 20 December 2026.** After free quota confirmation, the HTTPS client received HTTP 200 and a visible greeting with finish reason `stop`. One logical request and one Gemini attempt succeeded. Both configured and reported models were `gemini-3.1-flash-lite`. Provider latency was 2,315 ms. No retry or Groq call occurred.
 
-Render can also charge for excess build minutes or suspend Free services with unusually high outbound traffic, including external database and provider traffic. Verify billing protections before the first build.
+The response, database and admin report agreed on 4 input and 9 output tokens (13 total). Thinking and cache counts were absent. The standard-text snapshot priced uncached input at USD 0.250, cached input at 0.025 and output at 1.500 per million. With missing cache priced as ordinary input and totals reconciled, (4 × 0.250 + 9 × 1.500) / 1,000,000 = USD 0.0000145000 estimated. The report counted one incomplete measurement and zero unknown costs. Actual billing was not checked.
 
-After approval, select New Project on Neon Free, name it `rentok-gateway-prod`, and choose [AWS Singapore](https://neon.com/docs/introduction/regions) near [Render Singapore](https://render.com/docs/regions). Confirm availability first. Use a fresh production branch and database `rentok_prod`. Do not import local records. Keep the migration owner private. Create a distinct restricted login for runtime with CONNECT to the database, USAGE on the schema and SELECT, INSERT and UPDATE on the three application tables. Check inherited privileges and deny DDL and deletion. Keep the migration URL off Render.
+One of one units was consumed. Valid follow-ups returned 429 `BUDGET_EXHAUSTED`, then 401 `INVALID_API_KEY` after revocation. Logs and unchanged history showed no extra dispatch. HTTPS readiness returned 200 with the expected safety headers. Production fallback remains untested.
 
-* **Runtime** — Choose Direct in Neon Connect. Use a dedicated runtime role and `sslmode=verify-full` for hostname and CA verification per [Neon TLS guidance](https://neon.com/docs/connect/connect-securely). The installed pg driver sends statement_timeout at session startup. One process already pools up to ten clients. A second [transaction pool](https://neon.com/docs/connect/connection-pooling) helps larger fleets, but session assumptions need retesting. Verify available connection headroom, including temporary deploy overlap.
-* **Migrations** — Use the direct endpoint and migration owner in a clean, trusted checkout with no .env. [Prisma CLI guidance](https://www.prisma.io/docs/guides/switch-to-prisma-postgres/from-neon) separates CLI and runtime connections. Here prisma.config.js reads DATABASE_URL for both. Inject the owner URL only into the release environment with NODE_ENV=production. Require encryption and strict server identity verification with the installed migration engine. Confirm support before applying and stop on any certificate error. Never disable verification.
-* **Apply once** — Verify the SHA, install the lockfile with `npm ci`, run `npm run db:migrate` (local Prisma migrate deploy), then `npx --no-install prisma migrate status`. Keep output private. Check the two finished migrations 202612190001_foundation and 202612190002_attempt_accounting, checksums, ApiKey, UsageLog and ProviderAttempt, three primary keys, two restrictive foreign keys, seven validated checks, ApiKey_keyHash_key and UsageLog_apiKeyId_createdAt_idx. Confirm empty application tables before creating any production keys. Remove the owner URL from the release environment.
-* **Measure** — Verify a TLS connection using the intended hostname and trusted roots. Check session TLS, statement timeout and privileges. Measure initial and warm queries, then after confirmed Neon suspension with probes paused. Test controlled 503 behavior in isolation. Keep the existing 2 s connection and statement bounds, 2.5 s query bound and 3 s readiness bound pending measurements. Record any need for adjustment before changing them.
+**Evaluator access.** A separate active virtual key was issued for private delivery. Administrative metadata showed 10 of 10 units available and no history. Arrange revocation after evaluation.
 
-## Render configuration
+## Hosting architecture
 
-Use one Free [web service](https://render.com/docs/web-services) with the approved commit, manual deploys, repository root, [Docker](https://render.com/docs/docker), default Dockerfile command, managed HTTPS and health path /health. Render supplies PORT (default 10000). The app binds 0.0.0.0 in production. [Health checks](https://render.com/docs/health-checks) require a successful response within five seconds. Require HTTP 200 and the expected JSON in manual checks. The documented [SIGTERM shutdown delay](https://render.com/docs/deploys) defaults to 30 seconds, allowing five seconds beyond the gateway's 25-second deadline. Confirm actual behavior in a controlled redeploy.
+One Singapore Render Free web service terminates public HTTPS and runs the [Dockerfile](../Dockerfile) from the repository root. The Node listener binds `0.0.0.0` on the platform port. The service connects directly to Neon Free in the same region. A single pg pool allows up to ten clients. Direct sessions support the configured statement timeout. Recheck session behavior and connection headroom before introducing a pooler or overlapping replicas.
 
-Set the following in Render. Replace placeholders privately. Keep secrets out of build arguments, screenshots, chat, log exports and Git. Render makes environment settings available as build arguments. Inspect Dockerfile changes before every release. Limit dashboard access.
+## Environment configuration
+
+These are the release settings and secret placeholders. Use private runtime configuration. Never copy production values into Git, build arguments, screenshots or issue reports. The [development template](../.env.example) defaults fallback to false. The release enables it.
 
 ```dotenv
 NODE_ENV=production
+PORT=10000
 LOG_LEVEL=info
-DATABASE_URL=<Neon direct TLS runtime URL>
-ADMIN_API_KEY=<dedicated production admin secret>
-GEMINI_API_KEY=<private Gemini credential>
+DATABASE_URL=<verified TLS runtime connection>
+ADMIN_API_KEY=<dedicated admin bearer>
+GEMINI_API_KEY=<private Google credential>
 GEMINI_MODEL=gemini-3.1-flash-lite
+FALLBACK_ENABLED=true
 GROQ_API_KEY=<private Groq credential>
 GROQ_MODEL=openai/gpt-oss-20b
-FALLBACK_ENABLED=true
 PROVIDER_TIMEOUT_MS=8000
 REQUEST_DEADLINE_MS=20000
 MAX_KEY_REQUEST_LIMIT=1000
@@ -53,15 +53,65 @@ MAX_CONCURRENT_REQUESTS_PER_KEY=2
 MAX_CONCURRENT_INFERENCE_REQUESTS=10
 ```
 
-## Verification gates
+Let Render supply PORT. Use an independently generated admin secret with the format required by [server validation](../src/config/env.js). Never use the development generator against production. A shared chat gate of 100 requests per second precedes authentication. The keyed rate limit precedes slot checks and budget admission. The 20-second execution deadline starts at HTTP ingress. Cleanup and delivery may take longer.
 
-Inspect the listening event in restricted Render logs. Require platform linux, nonRoot true, the intended nodeVersion and fallbackEnabled true. A null nonRoot value means this platform cannot report Unix identity. These fields confirm runtime settings only. A successful fallback requires separate evidence.
+## Database migration procedure
 
-1. Inspect remote build and startup logs privately. Match the deployed SHA to the reviewed commit. Verify Node 22.24.0, clean installs, generated Prisma client, non-root execution, production dependencies, restricted build context and credential exclusions. Mark any inaccessible image-layer or runtime checks unverified. Check TLS, readiness, headers, no-store, safe errors and 404.
-2. Before inference, reject missing, invalid and wrong-role credentials. Create, list, update and finally revoke a temporary key. Use only invalid chat bodies with valid keys. Verify no budget changes or attempts. Never submit a valid chat body with a valid active key during this stage.
-3. After those checks, request separate explicit permission for one logical greeting with 64 output tokens, maximum one real Gemini call and one conditional Groq call. No retries or forced failure. Use a fresh one-unit key. Check response, model, tokens, cost, stored attempts, admin totals and one consumed unit. Confirm exhaustion, revoke in cleanup, then confirm revoked rejection. Preserve usage. Report whether Groq actually ran.
-4. Only after deployment approval and verification, issue a separate revocable ten-request evaluator key. Agree on an expiry date and revoke manually then. Share privately with the evaluator and verify repository access. The [README example](../README.md#evaluator-access) spends a unit when run.
+For future releases, verify the target and reviewed revision in a clean checkout. Use a direct connection and dedicated migration owner only in a trusted release context. Both Prisma CLI and runtime read `DATABASE_URL` in their own environments. Require verified TLS and stop on certificate or hostname errors. Use `sslmode=verify-full` for the runtime and verify the migration engine's certificate checks separately.
 
-## Rollback
+```bash
+npm ci
+npm run db:validate
+npm run db:generate
+npm run db:migrate
+npx --no-install prisma migrate status
+```
 
-Stop traffic by suspending the service if needed. Revoke affected keys with PATCH /admin/keys/:id and isActive false. Rotate exposed provider or admin credentials at their source and in Render, then redeploy. Disable FALLBACK_ENABLED if the secondary configuration fails. Restore the last verified compatible commit and settings, then verify SHA, readiness, auth and logs. On first-deploy failure, keep service offline until a minimal fix passes regression. Inspect failed migrations separately and preserve all accounting evidence. Never reset the database, automatically reverse migrations or replay uncertain inference.
+Apply migrations once per target. Compare finished checksums with [foundation](../prisma/migrations/202612190001_foundation/migration.sql) and [attempt accounting](../prisma/migrations/202612190002_attempt_accounting/migration.sql). Check three primary keys, two restrictive foreign keys, seven checks, digest uniqueness and the key/time index. For a fresh environment confirm empty application tables. Never import developer data or reset an existing database. Remove owner credentials from the release context.
+
+## Runtime database privileges
+
+Grant database CONNECT, public schema USAGE and SELECT, INSERT and UPDATE on the three application tables to the runtime login. Keep ownership separate. Verify the effective role lacks DELETE, schema creation, migration history updates and membership in the owner role. See [verified privileges](SECURITY-REVIEW.md#production-database-privileges).
+
+## Fresh deployment procedure
+
+1. Confirm permission, plan capacity and spending safeguards. Select the reviewed Git revision, scoped repository access and one region for both services. Confirm free provider access separately.
+2. Provision a fresh database, follow the migration procedure and test the restricted runtime role. Verify TLS and measure warm and idle-start connectivity.
+3. Configure one Render Docker service, manual deployments, the repository root, default Docker command, private runtime settings and `/health`. Review [.dockerignore](../.dockerignore) before remote builds.
+4. Compare build and startup evidence with the intended revision. Watch the pool's 2-second connection and statement bounds, 2.5-second query bound and 3-second readiness timeout. Measure before tuning.
+
+## Verification procedure
+
+Check health over HTTPS first. Confirm safe errors, headers and wrong-role rejection. In an authorized verification window, use a temporary restricted key, invalid chat input only, and revoke in cleanup. Check that no usage was admitted. Never rely on readiness as evidence of provider access.
+
+Only after separate authorization, a controlled live check can use one harmless 64-token greeting, one Gemini call and at most one conditional Groq call, without retries. Compare client response, model, measurements, calculation, debit, attempts and admin totals. Preserve evidence, verify exhaustion, revoke the test key and confirm 401. Issue a separate ten-request evaluator key only when authorized, deliver privately and agree on manual revocation.
+
+## Pricing and provider contracts
+
+The [rate table](../src/config/pricing.js) records standard text prices reviewed on 19 December 2026, in USD per million tokens. Verify current prices, account access and model lifecycle before future releases.
+
+| Model | Input | Cached input | Output |
+| --- | ---: | ---: | ---: |
+| [Gemini 3.1 Flash-Lite](https://ai.google.dev/gemini-api/docs/pricing) | 0.250 | 0.025 | 1.500 |
+| [Groq GPT-OSS 20B](https://console.groq.com/docs/model/openai/gpt-oss-20b) | 0.170 | 0.090 | 0.360 |
+| [Groq GPT-OSS 120B](https://console.groq.com/docs/model/openai/gpt-oss-120b) | 0.330 | 0.170 | 0.710 |
+
+[Gemini generateContent](https://ai.google.dev/api/generate-content) receives a separate system instruction, turns mapped to user/model and an API key in a header. Visible STOP and MAX_TOKENS map to stop and length. Candidate output excludes separate thought tokens. If thought counts are missing, a reconciling total is needed to infer no extra output. Tool usage prevents this text estimate.
+
+[Groq chat](https://console.groq.com/docs/api-reference) uses server-side bearer auth, unchanged roles, non-streaming output, low reasoning effort and hidden reasoning. Reasoning is included in completion. The estimator uses model-card rates rather than calculating half-price from the [general cache guide](https://console.groq.com/docs/prompt-caching).
+
+The [estimator](../src/lib/token-cost.js) prices ordinary input, cached input and generated units using integer nanodollars. Cache hits are a subset of input. Missing cache counts receive no discount. For a Gemini fixture with 1,000 input including 200 cached, 100 output and 50 thoughts, the estimate is (800 × 0.25 + 200 × 0.025 + 150 × 1.50) / 1,000,000 = USD 0.0004300000. A Groq 20B fixture with 10 input including 4 cached and 5 completion including 3 reasoning gives USD 0.0000031800. Missing essential data, unknown prices or inconsistent totals yield null. Stored prices do not reflect free-tier adjustments or invoices.
+
+## Operational limitations and free-tier risks
+
+At release planning, [Render Free](https://render.com/docs/free) listed 750 workspace instance hours per month and sleep after 15 idle minutes. [Neon Free](https://neon.com/docs/introduction/plans) listed 100 CU-hours and 1 GB per project. At the recorded 0.25 CU, 400 active hours would consume 100 CU-hours. Health queries can keep compute awake. Initial counters lagged observed activity. Monitor actual usage, bandwidth, build minutes, storage and provider quotas. Avoid artificial keep-alives and do not assume zero cost.
+
+Check [Google quotas](https://ai.google.dev/gemini-api/docs/rate-limits) and [Groq limits](https://console.groq.com/docs/rate-limits) against the actual accounts. A timeout can leave billable work at either provider. Confirm that both vendors' data policies are acceptable before enabling fallback. One local semaphore cannot enforce fleet-wide traffic limits.
+
+## Credential rotation
+
+Disable a compromised virtual key with an authenticated PATCH setting `isActive` to false. A new key has a fresh allowance, so review the intended limit before replacement. Rotate exposed provider or admin credentials at their source and update the restricted service settings. Coordinate database rotation with pool reconnection. Verify rejection of old access and preserve audit records.
+
+## Rollback procedure
+
+For an authorized rollback, contain traffic, preserve records and identify the last release compatible with the current schema. Disable fallback if the alternate configuration is the issue. Restore the compatible application and settings, then recheck the revision, health, authentication and logs. Investigate failed migrations independently. Do not reset storage, automatically reverse migrations or replay uncertain calls. Test the 25-second application drain against the host's actual shutdown grace in a controlled release.
