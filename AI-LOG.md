@@ -50,7 +50,9 @@ The questions guiding that study are how two clients can race for one unit, why 
 
 ## 8. Remaining limitations
 
-I have no separately documented implementation defect that I discovered independently. My workflow correction and the implementation errors found by Codex are distinct. Passing tests and secret scans cannot establish complete security. I did not run or independently observe the first production inference found during review. Its origin, client-visible status and delivered text remain unconfirmed.
+My direct interventions focused on technology selection, development constraints, phased execution, and verification requirements. Implementation defects identified through AI-assisted review are documented above, with their discovery correctly attributed.
+Automated tests, production verification, and credential scans provide evidence of correctness but do not guarantee complete security.
+An earlier production request could not be independently attributed to a caller. Subsequent controlled production verification confirmed successful inference, expenditure accounting, budget enforcement, and credential revocation.
 
 ## 9. Development history
 
